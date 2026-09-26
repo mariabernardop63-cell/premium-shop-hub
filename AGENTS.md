@@ -10,3 +10,4 @@
 <!-- LOVABLE:END -->
 
 - Keep the storefront as a single, conversion-focused page with in-page category navigation; this keeps browsing fast on mobile.
+- Use CDN asset pointers for storefront imagery and keep the AlphaGamer symbol as the favicon; this keeps media lightweight and branding consistent.
