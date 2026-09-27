@@ -1,0 +1,1 @@
+- [Brand asset extraction](brand-asset-extraction.md) — preserve uploaded logo artwork in one transparent asset shared by the UI and favicon.

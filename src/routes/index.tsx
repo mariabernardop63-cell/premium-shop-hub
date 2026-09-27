@@ -47,11 +47,12 @@ const products = [
 function Brand() {
   return (
     <span className="flex min-w-0 items-center gap-2.5">
-      <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
-        <svg viewBox="0 0 64 64" className="size-7 fill-current">
-          <path d="M32 6 7 58h12l5-11h16l5 11h12L32 6Zm0 17 5 14H27l5-14Z" />
-        </svg>
-      </span>
+      <img
+        src="/alphagamer-logo.png"
+        alt=""
+        aria-hidden="true"
+        className="size-10 shrink-0 object-contain"
+      />
       <span className="flex flex-col font-display text-[15px] font-bold uppercase leading-[0.9] sm:block sm:text-lg">
         <span>Alpha</span><span className="text-primary">Gamer</span>
       </span>
