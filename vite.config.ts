@@ -10,6 +10,13 @@ export default defineConfig({
   vite: {
     server: {
       allowedHosts: true,
+      ws: process.env.REPLIT_DEV_DOMAIN
+        ? {
+            host: process.env.REPLIT_DEV_DOMAIN,
+            protocol: "wss",
+            clientPort: 5000,
+          }
+        : undefined,
     },
   },
   tanstackStart: {
