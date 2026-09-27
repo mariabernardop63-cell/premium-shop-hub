@@ -10,33 +10,146 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AccRouteImport } from './routes/acc'
+import { Route as ExplorarRouteImport } from './routes/explorar'
+import { Route as LojaRouteImport } from './routes/loja'
+import { Route as PrivacidadeRouteImport } from './routes/privacidade'
+import { Route as TermosRouteImport } from './routes/termos'
+import { Route as AccIndexRouteImport } from './routes/acc.index'
+import { Route as AccAccountIdRouteImport } from './routes/acc.$accountId'
+import { Route as LojaIndexRouteImport } from './routes/loja.index'
+import { Route as LojaProductIdRouteImport } from './routes/loja.$productId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AccRoute = AccRouteImport.update({
+  id: '/acc',
+  path: '/acc',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExplorarRoute = ExplorarRouteImport.update({
+  id: '/explorar',
+  path: '/explorar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LojaRoute = LojaRouteImport.update({
+  id: '/loja',
+  path: '/loja',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacidadeRoute = PrivacidadeRouteImport.update({
+  id: '/privacidade',
+  path: '/privacidade',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermosRoute = TermosRouteImport.update({
+  id: '/termos',
+  path: '/termos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccIndexRoute = AccIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AccRoute,
+} as any)
+const AccAccountIdRoute = AccAccountIdRouteImport.update({
+  id: '/$accountId',
+  path: '/$accountId',
+  getParentRoute: () => AccRoute,
+} as any)
+const LojaIndexRoute = LojaIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => LojaRoute,
+} as any)
+const LojaProductIdRoute = LojaProductIdRouteImport.update({
+  id: '/$productId',
+  path: '/$productId',
+  getParentRoute: () => LojaRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/acc': typeof AccRouteWithChildren
+  '/explorar': typeof ExplorarRoute
+  '/loja': typeof LojaRouteWithChildren
+  '/privacidade': typeof PrivacidadeRoute
+  '/termos': typeof TermosRoute
+  '/acc/$accountId': typeof AccAccountIdRoute
+  '/loja/$productId': typeof LojaProductIdRoute
+  '/acc/': typeof AccIndexRoute
+  '/loja/': typeof LojaIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/explorar': typeof ExplorarRoute
+  '/privacidade': typeof PrivacidadeRoute
+  '/termos': typeof TermosRoute
+  '/acc/$accountId': typeof AccAccountIdRoute
+  '/loja/$productId': typeof LojaProductIdRoute
+  '/acc': typeof AccIndexRoute
+  '/loja': typeof LojaIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/acc': typeof AccRouteWithChildren
+  '/explorar': typeof ExplorarRoute
+  '/loja': typeof LojaRouteWithChildren
+  '/privacidade': typeof PrivacidadeRoute
+  '/termos': typeof TermosRoute
+  '/acc/$accountId': typeof AccAccountIdRoute
+  '/loja/$productId': typeof LojaProductIdRoute
+  '/acc/': typeof AccIndexRoute
+  '/loja/': typeof LojaIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/acc'
+    | '/explorar'
+    | '/loja'
+    | '/privacidade'
+    | '/termos'
+    | '/acc/$accountId'
+    | '/loja/$productId'
+    | '/acc/'
+    | '/loja/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/explorar'
+    | '/privacidade'
+    | '/termos'
+    | '/acc/$accountId'
+    | '/loja/$productId'
+    | '/acc'
+    | '/loja'
+  id:
+    | '__root__'
+    | '/'
+    | '/acc'
+    | '/explorar'
+    | '/loja'
+    | '/privacidade'
+    | '/termos'
+    | '/acc/$accountId'
+    | '/loja/$productId'
+    | '/acc/'
+    | '/loja/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AccRoute: typeof AccRouteWithChildren
+  ExplorarRoute: typeof ExplorarRoute
+  LojaRoute: typeof LojaRouteWithChildren
+  PrivacidadeRoute: typeof PrivacidadeRoute
+  TermosRoute: typeof TermosRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +161,103 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/acc': {
+      id: '/acc'
+      path: '/acc'
+      fullPath: '/acc'
+      preLoaderRoute: typeof AccRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/explorar': {
+      id: '/explorar'
+      path: '/explorar'
+      fullPath: '/explorar'
+      preLoaderRoute: typeof ExplorarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/loja': {
+      id: '/loja'
+      path: '/loja'
+      fullPath: '/loja'
+      preLoaderRoute: typeof LojaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacidade': {
+      id: '/privacidade'
+      path: '/privacidade'
+      fullPath: '/privacidade'
+      preLoaderRoute: typeof PrivacidadeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/termos': {
+      id: '/termos'
+      path: '/termos'
+      fullPath: '/termos'
+      preLoaderRoute: typeof TermosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/acc/': {
+      id: '/acc/'
+      path: '/'
+      fullPath: '/acc/'
+      preLoaderRoute: typeof AccIndexRouteImport
+      parentRoute: typeof AccRoute
+    }
+    '/acc/$accountId': {
+      id: '/acc/$accountId'
+      path: '/$accountId'
+      fullPath: '/acc/$accountId'
+      preLoaderRoute: typeof AccAccountIdRouteImport
+      parentRoute: typeof AccRoute
+    }
+    '/loja/': {
+      id: '/loja/'
+      path: '/'
+      fullPath: '/loja/'
+      preLoaderRoute: typeof LojaIndexRouteImport
+      parentRoute: typeof LojaRoute
+    }
+    '/loja/$productId': {
+      id: '/loja/$productId'
+      path: '/$productId'
+      fullPath: '/loja/$productId'
+      preLoaderRoute: typeof LojaProductIdRouteImport
+      parentRoute: typeof LojaRoute
+    }
   }
 }
 
+interface AccRouteChildren {
+  AccAccountIdRoute: typeof AccAccountIdRoute
+  AccIndexRoute: typeof AccIndexRoute
+}
+
+const AccRouteChildren: AccRouteChildren = {
+  AccAccountIdRoute: AccAccountIdRoute,
+  AccIndexRoute: AccIndexRoute,
+}
+
+const AccRouteWithChildren = AccRoute._addFileChildren(AccRouteChildren)
+
+interface LojaRouteChildren {
+  LojaProductIdRoute: typeof LojaProductIdRoute
+  LojaIndexRoute: typeof LojaIndexRoute
+}
+
+const LojaRouteChildren: LojaRouteChildren = {
+  LojaProductIdRoute: LojaProductIdRoute,
+  LojaIndexRoute: LojaIndexRoute,
+}
+
+const LojaRouteWithChildren = LojaRoute._addFileChildren(LojaRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AccRoute: AccRouteWithChildren,
+  ExplorarRoute: ExplorarRoute,
+  LojaRoute: LojaRouteWithChildren,
+  PrivacidadeRoute: PrivacidadeRoute,
+  TermosRoute: TermosRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

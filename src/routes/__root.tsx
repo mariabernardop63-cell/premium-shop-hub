@@ -11,6 +11,119 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { flushPendingNavigation } from "@/lib/early-links";
+import { AuthProvider } from "@/components/auth-provider";
+import { SiteChrome } from "@/components/site-chrome";
+
+/**
+ * Corre antes de qualquer módulo JS (está no <head>), ou seja, antes de o
+ * bundle carregar. Sem isto, um clique na primeira meio segundo causava uma
+ * navegação de documento a sério: a página recarregava e o utilizador não
+ * via nem a barra de progresso nem o esqueleto.
+ */
+const BOOT_SCRIPT = `
+(function () {
+  var pending = null;
+  var fallbackTimer = 0;
+  var bootAt = Date.now();
+
+  function showSkeleton() {
+    var host = document.querySelector(".ag-boot-skeleton");
+    if (host) host.setAttribute("data-show", "true");
+  }
+  function hideSkeleton() {
+    var host = document.querySelector(".ag-boot-skeleton");
+    if (host) host.setAttribute("data-show", "false");
+  }
+  // O esqueleto de arranque sai quando a rota de destino chegou mesmo: ou já há
+// o esqueleto React dentro do <main>, ou a barra de endereço mudou para o
+// destino E o conteúdo antigo desapareceu. Um temporizador só como último
+// recurso — nunca revela a tela antiga por baixo.
+  var watchTimer = 0;
+  function watchTarget(targetPath, before) {
+    clearInterval(watchTimer);
+    var started = Date.now();
+    watchTimer = setInterval(function () {
+      var el = document.querySelector("main");
+      var changed = (el ? el.innerText : "") !== before;
+      var reactSkeleton = !!document.querySelector("main .ag-shimmer");
+      var arrived = location.pathname === targetPath && changed;
+      if (reactSkeleton || arrived || Date.now() - started > 12000) {
+        clearInterval(watchTimer);
+        hideSkeleton();
+      }
+    }, 40);
+  }
+  function isReady() { return document.documentElement.getAttribute("data-app-ready") === "true"; }
+
+  document.addEventListener("click", function (e) {
+    if (isReady()) return;
+    if (e.defaultPrevented || e.button !== 0) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var a = t.closest("a[href]");
+    if (!a) return;
+    if (a.target && a.target !== "_self") return;
+    if (a.hasAttribute("download") || a.hasAttribute("data-native")) return;
+    var raw = a.getAttribute("href");
+    if (!raw || raw.charAt(0) === "#" || /^(mailto:|tel:|javascript:)/i.test(raw)) return;
+    var url;
+    try { url = new URL(raw, location.href); } catch (err) { return; }
+    if (url.origin !== location.origin) return;
+
+    e.preventDefault();
+    // Também bloqueia aqui: sem isto o React (já a hidratar) apanhava o mesmo
+    // clique pelo seu handler do <Link> e navegava a meio da hidratação — o
+    // que deixava o ecrã meio-feito (esqueleto preso) e dava erro de hidratação.
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    pending = url.pathname + url.search + url.hash;
+    window.__agPendingNav = pending;
+
+    // Feedback imediato: barra + esqueleto da página pedida, já antes de a
+    // app hidratar. Sem isto, um clique nos primeiros 500 ms só mostrava a
+    // barra e o utilizador continuava a ver a tela antiga até o bundle
+    // arrancar (e depois ainda recarregava).
+    var bar = document.querySelector(".ag-boot-bar");
+    if (bar) {
+      bar.style.opacity = "1";
+      bar.style.animation = "none";
+      void bar.offsetWidth;
+      bar.style.animation = "ag-progress 0.62s ease-out forwards";
+    }
+    if (url.pathname !== location.pathname) {
+      var mainEl = document.querySelector("main");
+      var before = mainEl ? mainEl.innerText : "";
+      showSkeleton();
+      watchTarget(url.pathname, before);
+      // Rede de segurança: se o React não mudar nada (rota falhou), não
+      // deixamos o esqueleto preso por cima para sempre.
+      setTimeout(function () {
+        clearInterval(watchTimer);
+        hideSkeleton();
+      }, 12000);
+    }
+    clearTimeout(fallbackTimer);
+    // Rede lenta / dev server a compilar: a app pode demorar a hidratar. Só
+    // cedemos à navegação nativa (reload) se ela nunca chegar — contando o
+    // tempo desde o arranque, não desde o clique.
+    var already = Date.now() - bootAt;
+    fallbackTimer = setTimeout(function () {
+      if (pending && !isReady()) location.href = pending;
+    }, Math.max(2500, 15000 - already));
+  }, true);
+
+  window.__agNav = function () {
+    var p = pending;
+    pending = null;
+    window.__agPendingNav = null;
+    clearTimeout(fallbackTimer);
+    return p;
+  };
+  window.__agHideBootSkeleton = hideSkeleton;
+})();
+`;
 
 function NotFoundComponent() {
   return (
@@ -111,8 +224,25 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="en">
       <head>
         <HeadContent />
+        <script dangerouslySetInnerHTML={{ __html: BOOT_SCRIPT }} />
       </head>
       <body>
+        <div aria-hidden="true" className="ag-boot-bar" suppressHydrationWarning />
+        <div aria-hidden="true" className="ag-boot-skeleton" suppressHydrationWarning>
+          <div className="ag-boot-skeleton-inner">
+            <div className="ag-shimmer h-3 w-28" />
+            <div className="ag-shimmer mt-4 h-9 w-72 max-w-full" />
+            <div className="ag-shimmer mt-6 h-11 w-full" />
+            <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="ag-shimmer h-40" />
+              <div className="ag-shimmer h-40" />
+              <div className="ag-shimmer h-40" />
+              <div className="ag-shimmer h-40" />
+              <div className="ag-shimmer h-40" />
+              <div className="ag-shimmer h-40" />
+            </div>
+          </div>
+        </div>
         {children}
         <Scripts />
       </body>
@@ -122,11 +252,53 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const router = useRouter();
+
+  useEffect(() => {
+    // Aquece já as rotas principais: os módulos ficam em memória e os cliques
+    // seguintes são instantâneos. (Em dev, sem isto, cada rota compila na
+    // primeira visita e o esqueleto fica à espera dessa compilação.) Só corre
+    // com o router em descanso — preloading a meio de uma navegação rebenta.
+    let warmTimer = 0;
+    const queue = ["/explorar", "/acc", "/loja"];
+    const warmNext = () => {
+      if (queue.length === 0) return;
+      if (router.state.status !== "idle") {
+        warmTimer = window.setTimeout(warmNext, 300);
+        return;
+      }
+      const to = queue.shift();
+      if (to) router.preloadRoute({ to }).catch(() => undefined);
+      warmTimer = window.setTimeout(warmNext, 150);
+    };
+    warmTimer = window.setTimeout(warmNext, 400);
+
+    // Entrega o clique pendente DEPOIS da hidratação: entregá-lo durante a
+    // própria hidratação (o efeito corre no meio dela) mudava a localização a
+    // meio e o React acusava hydration mismatch. Dois rAF garantem que a
+    // árvore já está hidratada antes de navegar.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => flushPendingNavigation());
+    });
+    document.documentElement.dataset["appReady"] = "true";
+    // A barra de arranque cede o lugar à barra da app (a animação de fade do
+    // load normal já a escondeu sozinha; aqui só nos resta a do clique).
+    const bootBar = document.querySelector<HTMLElement>(".ag-boot-bar");
+    if (bootBar) bootBar.style.opacity = "0";
+    return () => {
+      window.clearTimeout(warmTimer);
+      delete document.documentElement.dataset["appReady"];
+    };
+  }, [router]);
 
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
+      <AuthProvider>
+        <SiteChrome>
+          <Outlet />
+        </SiteChrome>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

@@ -175,3 +175,94 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Diálogos em fecho não devem apanhar os cliques seguintes: o overlay a fechar
+   ficava no topo e engolia o clique (o pointerdown caía nele e o clique nunca
+   chegava ao botão por baixo). */
+.ag-overlay[data-state="closed"],
+[role="dialog"][data-state="closed"] {
+  pointer-events: none !important;
+}
+
+/* Barra de progresso da navegação (efeito de processamento entre ecrãs). */
+@keyframes ag-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+/* Brilho varrido dos blocos de esqueleto durante a troca de página. */
+@keyframes ag-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+.ag-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--surface) 0%,
+    var(--surface-2) 50%,
+    var(--surface) 100%
+  );
+  background-size: 200% 100%;
+  animation: ag-shimmer 1.5s linear infinite;
+}
+
+/* Barra de arranque: existe já no HTML puro, antes de o JS da app carregar,
+   para que um carregamento de documento completo (reload) comece com a mesma
+   barra progressiva das trocas de ecrã — nunca fica "seco". */
+.ag-boot-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 100;
+  background: var(--primary);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  animation:
+    ag-progress 0.62s ease-out forwards,
+    ag-boot-fade 0.25s ease 1s forwards;
+  opacity: 1;
+  pointer-events: none;
+}
+
+@keyframes ag-boot-fade {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Esqueleto de arranque: um clique dado antes de o React hidratar é
+   interrompido pelo script inline (para não recarregar a página). Até o
+   router entrar, este bloco pinta já o esqueleto da página pedida — assim o
+   utilizador vê de imediato "estou a ir para outra tela", e nunca fica preso
+   na tela antiga só com a barra no topo. */
+.ag-boot-skeleton {
+  position: fixed;
+  top: 4rem;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: none;
+  overflow: hidden;
+  background: var(--background);
+  pointer-events: none;
+}
+
+.ag-boot-skeleton[data-show="true"] {
+  display: block;
+}
+
+.ag-boot-skeleton-inner {
+  margin: 0 auto;
+  max-width: 72rem;
+  padding: 2rem 1rem;
+}
+
+@media (min-width: 640px) {
+  .ag-boot-skeleton-inner {
+    padding: 2.5rem 1.5rem;
+  }
+}

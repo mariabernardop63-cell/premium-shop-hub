@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
+import { setNavigationDeliverer } from "./lib/early-links";
 import { routeTree } from "./routeTree.gen";
 
 export const getRouter = () => {
@@ -9,8 +10,11 @@ export const getRouter = () => {
     routeTree,
     context: { queryClient },
     scrollRestoration: true,
-    defaultPreloadStaleTime: 0,
+    defaultPreload: "intent",
+    defaultPreloadStaleTime: 30_000,
   });
+
+  setNavigationDeliverer(router);
 
   return router;
 };
