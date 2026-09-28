@@ -14,7 +14,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import type { AuthMode } from "@/components/chrome-context";
 import { cn } from "@/lib/utils";
@@ -50,6 +50,12 @@ export function AuthScreen({
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState("");
+  // Transição entre "Entrar" e "Criar conta": sai para um lado, entra pelo outro.
+  const [anim, setAnim] = useState<{ dir: 1 | -1; phase: "idle" | "out" | "in" }>({
+    dir: 1,
+    phase: "idle",
+  });
+  const animTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     if (!open) return;
@@ -59,7 +65,11 @@ export function AuthScreen({
     setCode("");
     setPurpose(mode === "reset" ? "recovery" : "signup");
     setView(mode);
+    window.clearTimeout(animTimer.current);
+    setAnim({ dir: 1, phase: "idle" });
   }, [open, mode]);
+
+  useEffect(() => () => window.clearTimeout(animTimer.current), []);
 
   // Enquanto o ecrã do código está aberto, o diálogo não pode fechar sozinho
   // quando a sessão chegar (link do email / conta já confirmada): o utilizador
@@ -72,9 +82,22 @@ export function AuthScreen({
   const close = () => onOpenChange(false);
 
   const switchView = (next: View) => {
-    setView(next);
+    if (next === view) return;
+    const dir: 1 | -1 =
+      view === "signin" && next === "signup" ? 1 : view === "signup" && next === "signin" ? -1 : 1;
     setErrors({});
     setNotice("");
+    window.clearTimeout(animTimer.current);
+    setAnim({ dir, phase: "out" });
+    animTimer.current = window.setTimeout(() => {
+      setView(next);
+      // Dois rAF: o browser pinta o estado "in" (offset + sem transição) antes de
+      // voltarmos a "idle" — é isso que faz o conteúdo entrar pelo lado certo.
+      setAnim({ dir, phase: "in" });
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => setAnim((current) => ({ ...current, phase: "idle" })));
+      });
+    }, 160);
   };
 
   const finish = (message: string) => {
@@ -272,7 +295,7 @@ export function AuthScreen({
               />
               <div className="relative flex items-center gap-2.5">
                 <img
-                  src="/alphagamer-logo.png"
+                  src="/alphagamer-logo-light.png"
                   alt=""
                   aria-hidden="true"
                   className="size-11 object-contain"
@@ -315,7 +338,7 @@ export function AuthScreen({
               <div className="flex shrink-0 items-center justify-between px-4 pt-4 sm:px-6">
                 <span className="flex items-center gap-2 lg:hidden">
                   <img
-                    src="/alphagamer-logo.png"
+                    src="/alphagamer-logo-light.png"
                     alt=""
                     aria-hidden="true"
                     className="size-9 object-contain"
@@ -338,14 +361,39 @@ export function AuthScreen({
               </div>
 
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-center px-5 py-8 sm:px-8 lg:py-10">
+                <div
+                  className={cn(
+                    "mx-auto flex min-h-full w-full max-w-md flex-col justify-center px-5 py-8 sm:px-8 lg:py-10",
+                    anim.phase === "idle" && "translate-x-0 opacity-100",
+                    anim.phase === "out" &&
+                      (anim.dir === 1 ? "-translate-x-5 opacity-0" : "translate-x-5 opacity-0"),
+                    anim.phase === "in" &&
+                      (anim.dir === 1 ? "translate-x-5 opacity-0" : "-translate-x-5 opacity-0"),
+                    anim.phase === "idle"
+                      ? "transition-all duration-300 ease-out"
+                      : anim.phase === "out"
+                        ? "transition-all duration-150 ease-in"
+                        : "transition-none",
+                  )}
+                >
                   <div className="text-center">
                     <h1 className="font-display text-2xl font-bold sm:text-3xl">{title}</h1>
                     <p className="mt-2 text-sm text-muted-foreground">{subtitle}</p>
                   </div>
 
                   {(view === "signin" || view === "signup") && (
-                    <div className="mt-6 grid grid-cols-2 gap-1 rounded-lg bg-surface-2 p-1">
+                    <div className="relative mt-6 grid grid-cols-2 gap-1 rounded-lg bg-surface-2 p-1">
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-1 grid grid-cols-2 gap-1"
+                      >
+                        <span
+                          className={cn(
+                            "rounded-md bg-background shadow-sm transition-transform duration-300 ease-out",
+                            view === "signup" && "translate-x-[calc(100%+0.25rem)]",
+                          )}
+                        />
+                      </span>
                       {(["signin", "signup"] as const).map((option) => (
                         <button
                           key={option}
@@ -353,9 +401,9 @@ export function AuthScreen({
                           onClick={() => switchView(option)}
                           aria-pressed={view === option}
                           className={cn(
-                            "rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                            "relative z-10 rounded-md px-3 py-2 text-sm font-medium transition-colors",
                             view === option
-                              ? "bg-background text-foreground shadow-sm"
+                              ? "text-foreground"
                               : "text-muted-foreground hover:text-foreground",
                           )}
                         >
@@ -383,7 +431,7 @@ export function AuthScreen({
                             id="auth-email"
                             type="email"
                             value={email}
-                            onChange={(event) => setEmail(event.target.value)}
+                            onChange={(event) => setEmail(event.target.value.slice(0, 120))}
                             placeholder="nome@email.com"
                             autoComplete="email"
                             className={inputClass(errors.email)}
@@ -419,7 +467,7 @@ export function AuthScreen({
                             id="auth-password"
                             type={showPassword ? "text" : "password"}
                             value={password}
-                            onChange={(event) => setPassword(event.target.value)}
+                            onChange={(event) => setPassword(event.target.value.slice(0, 64))}
                             placeholder="••••••••"
                             autoComplete="current-password"
                             className={inputClass(errors.password)}
@@ -469,7 +517,7 @@ export function AuthScreen({
                           htmlFor="auth-name"
                           className="mb-1.5 block text-xs font-medium text-muted-foreground"
                         >
-                          Nome completo
+                          Nome completo ou nome de jogador
                         </label>
                         <div className="relative">
                           <User
@@ -479,8 +527,9 @@ export function AuthScreen({
                           <input
                             id="auth-name"
                             value={name}
-                            onChange={(event) => setName(event.target.value)}
-                            placeholder="O teu nome"
+                            onChange={(event) => setName(event.target.value.slice(0, 60))}
+                            maxLength={60}
+                            placeholder="O teu nome ou gamer tag"
                             autoComplete="name"
                             className={inputClass(errors.name)}
                           />
@@ -506,7 +555,7 @@ export function AuthScreen({
                             id="auth-email"
                             type="email"
                             value={email}
-                            onChange={(event) => setEmail(event.target.value)}
+                            onChange={(event) => setEmail(event.target.value.slice(0, 120))}
                             placeholder="nome@email.com"
                             autoComplete="email"
                             className={inputClass(errors.email)}
@@ -533,7 +582,7 @@ export function AuthScreen({
                             id="auth-password"
                             type={showPassword ? "text" : "password"}
                             value={password}
-                            onChange={(event) => setPassword(event.target.value)}
+                            onChange={(event) => setPassword(event.target.value.slice(0, 64))}
                             placeholder="••••••••"
                             autoComplete="new-password"
                             className={inputClass(errors.password)}
@@ -568,7 +617,7 @@ export function AuthScreen({
                             id="auth-confirm"
                             type={showPassword ? "text" : "password"}
                             value={confirm}
-                            onChange={(event) => setConfirm(event.target.value)}
+                            onChange={(event) => setConfirm(event.target.value.slice(0, 64))}
                             placeholder="••••••••"
                             autoComplete="new-password"
                             className={inputClass(errors.confirm)}
@@ -646,7 +695,7 @@ export function AuthScreen({
                             id="auth-email"
                             type="email"
                             value={email}
-                            onChange={(event) => setEmail(event.target.value)}
+                            onChange={(event) => setEmail(event.target.value.slice(0, 120))}
                             placeholder="nome@email.com"
                             autoComplete="email"
                             className={inputClass(errors.email)}
@@ -794,7 +843,7 @@ export function AuthScreen({
                             id="auth-password"
                             type={showPassword ? "text" : "password"}
                             value={password}
-                            onChange={(event) => setPassword(event.target.value)}
+                            onChange={(event) => setPassword(event.target.value.slice(0, 64))}
                             placeholder="••••••••"
                             autoComplete="new-password"
                             className={inputClass(errors.password)}
@@ -829,7 +878,7 @@ export function AuthScreen({
                             id="auth-confirm"
                             type={showPassword ? "text" : "password"}
                             value={confirm}
-                            onChange={(event) => setConfirm(event.target.value)}
+                            onChange={(event) => setConfirm(event.target.value.slice(0, 64))}
                             placeholder="••••••••"
                             autoComplete="new-password"
                             className={inputClass(errors.confirm)}

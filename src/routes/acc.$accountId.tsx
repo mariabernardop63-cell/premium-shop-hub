@@ -3,7 +3,7 @@ import { ArrowLeft, Calendar, Check, MapPin, Shield, Star, User } from "lucide-r
 import { useEffect } from "react";
 import { BuyBar } from "@/components/buy-bar";
 import { useChrome } from "@/components/chrome-context";
-import { accountById } from "@/lib/catalog";
+import { useCatalog } from "@/components/catalog-provider";
 
 export const Route = createFileRoute("/acc/$accountId")({
   head: () => ({
@@ -21,8 +21,9 @@ function AccountDetailsPage() {
 
 function AccountDetails() {
   const { accountId } = Route.useParams();
-  const { openChat, setBuyBar } = useChrome();
-  const account = accountById(accountId);
+  const { openChat, openCheckout, setBuyBar } = useChrome();
+  const { accounts } = useCatalog();
+  const account = accounts.find((entry) => entry.id === accountId);
 
   useEffect(() => {
     setBuyBar(true);
@@ -146,7 +147,17 @@ function AccountDetails() {
               </div>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <button
-                  onClick={() => openChat()}
+                  onClick={() =>
+                    openCheckout({
+                      kind: "account",
+                      id: account.id,
+                      name: account.name,
+                      price: account.price,
+                      image: account.image,
+                      subtitle: account.gameLabel,
+                      detail: account.summary,
+                    })
+                  }
                   className="rounded-md bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
                 >
                   Comprar conta
@@ -176,7 +187,17 @@ function AccountDetails() {
           <span className="sm:hidden">Chat</span>
         </button>
         <button
-          onClick={() => openChat()}
+          onClick={() =>
+            openCheckout({
+              kind: "account",
+              id: account.id,
+              name: account.name,
+              price: account.price,
+              image: account.image,
+              subtitle: account.gameLabel,
+              detail: account.summary,
+            })
+          }
           className="rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 sm:px-5 sm:py-3"
         >
           Comprar conta

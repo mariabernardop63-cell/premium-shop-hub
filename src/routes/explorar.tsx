@@ -30,7 +30,7 @@ function ExplorarContent() {
   const game = rawGame && games.some((item) => item.id === rawGame) ? rawGame : "tudo";
   const navigate = useNavigate({ from: Route.fullPath });
   const [page, setPage] = useState(0);
-  const { openChat } = useChrome();
+  const { openCheckout } = useChrome();
 
   useEffect(() => {
     setPage(0);
@@ -116,7 +116,18 @@ function ExplorarContent() {
             <div className="mt-5 flex items-end justify-between gap-3">
               <p className="font-display text-2xl font-bold">{item.price}</p>
               <button
-                onClick={() => openChat()}
+                onClick={() =>
+                  openCheckout({
+                    kind: "recharge",
+                    id: item.id,
+                    name: item.name,
+                    price: item.price,
+                    subtitle: games.find((game) => game.id === item.game)?.name ?? item.detail,
+                    detail: item.detail,
+                    gameId: item.game,
+                    group: item.group,
+                  })
+                }
                 className="rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
               >
                 Comprar

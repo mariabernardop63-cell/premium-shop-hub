@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccRouteImport } from './routes/acc'
+import { Route as AdminRouteImport } from './routes/admin'
 import { Route as ExplorarRouteImport } from './routes/explorar'
 import { Route as LojaRouteImport } from './routes/loja'
 import { Route as PrivacidadeRouteImport } from './routes/privacidade'
@@ -28,6 +29,11 @@ const IndexRoute = IndexRouteImport.update({
 const AccRoute = AccRouteImport.update({
   id: '/acc',
   path: '/acc',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ExplorarRoute = ExplorarRouteImport.update({
@@ -74,6 +80,7 @@ const LojaProductIdRoute = LojaProductIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/acc': typeof AccRouteWithChildren
+  '/admin': typeof AdminRoute
   '/explorar': typeof ExplorarRoute
   '/loja': typeof LojaRouteWithChildren
   '/privacidade': typeof PrivacidadeRoute
@@ -85,6 +92,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
   '/explorar': typeof ExplorarRoute
   '/privacidade': typeof PrivacidadeRoute
   '/termos': typeof TermosRoute
@@ -97,6 +105,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/acc': typeof AccRouteWithChildren
+  '/admin': typeof AdminRoute
   '/explorar': typeof ExplorarRoute
   '/loja': typeof LojaRouteWithChildren
   '/privacidade': typeof PrivacidadeRoute
@@ -111,6 +120,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/acc'
+    | '/admin'
     | '/explorar'
     | '/loja'
     | '/privacidade'
@@ -122,6 +132,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/admin'
     | '/explorar'
     | '/privacidade'
     | '/termos'
@@ -133,6 +144,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/acc'
+    | '/admin'
     | '/explorar'
     | '/loja'
     | '/privacidade'
@@ -146,6 +158,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccRoute: typeof AccRouteWithChildren
+  AdminRoute: typeof AdminRoute
   ExplorarRoute: typeof ExplorarRoute
   LojaRoute: typeof LojaRouteWithChildren
   PrivacidadeRoute: typeof PrivacidadeRoute
@@ -166,6 +179,13 @@ declare module '@tanstack/react-router' {
       path: '/acc'
       fullPath: '/acc'
       preLoaderRoute: typeof AccRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/explorar': {
@@ -254,6 +274,7 @@ const LojaRouteWithChildren = LojaRoute._addFileChildren(LojaRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccRoute: AccRouteWithChildren,
+  AdminRoute: AdminRoute,
   ExplorarRoute: ExplorarRoute,
   LojaRoute: LojaRouteWithChildren,
   PrivacidadeRoute: PrivacidadeRoute,

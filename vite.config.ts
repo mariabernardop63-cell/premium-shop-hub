@@ -13,6 +13,14 @@ import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 const APP_PORT = Number(process.env["APP_PORT"] ?? 5000);
 const PUBLIC_BRIDGE_PORT = Number(process.env["PUBLIC_BRIDGE_PORT"] ?? 8080);
 
+// Lovable's deploy build pins nitro (cloudflare-module). Local previews don't run
+// nitro at all: they serve TanStack Start's own Node bundle (dist/server/server.js),
+// which is what `vite preview` boots. Without this the preview had to run `vite dev`,
+// whose client graph is ~15 MB — hydration lagged for tens of seconds and every
+// control stayed dead until it finished.
+const isLovableBuild =
+  process.env["LOVABLE_SANDBOX"] === "1" || !!process.env["DEV_SERVER__PROJECT_PATH"];
+
 function startPublicBridge() {
   const bridge = createServer((browser) => {
     const origin = connect({ port: APP_PORT, host: "127.0.0.1" });
@@ -30,13 +38,17 @@ function startPublicBridge() {
   bridge.listen(PUBLIC_BRIDGE_PORT, "0.0.0.0");
 }
 
-const isServeCommand = process.argv.includes("dev") || process.argv.includes("serve");
+const isServeCommand =
+  process.argv.includes("dev") ||
+  process.argv.includes("serve") ||
+  process.argv.includes("preview");
 
 if (isServeCommand) {
   startPublicBridge();
 }
 
 export default defineConfig({
+  nitro: isLovableBuild ? undefined : false,
   vite: {
     server: {
       allowedHosts: true,

@@ -1,0 +1,2937 @@
+import { createFileRoute } from "@tanstack/react-router";
+import {
+  Activity,
+  BarChart3,
+  Boxes,
+  Check,
+  ChevronRight,
+  Copy,
+  Eye,
+  EyeOff,
+  Globe,
+  ImagePlus,
+  LayoutDashboard,
+  Lock,
+  LogOut,
+  Menu,
+  Package,
+  Pencil,
+  Plus,
+  Search,
+  ShieldCheck,
+  ShoppingBag,
+  Star,
+  StickyNote,
+  Trash2,
+  TrendingUp,
+  User,
+  Users,
+  Wallet,
+  X,
+} from "lucide-react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { WhatsAppIcon } from "@/components/brand-icons";
+import { useCatalog } from "@/components/catalog-provider";
+import { accounts as catalogAccounts, phones as catalogPhones } from "@/lib/catalog";
+import {
+  fetchNotes,
+  fetchOrders,
+  fetchProfiles,
+  isOnline,
+  removeAccount,
+  removeNote,
+  removeProduct,
+  saveAccount,
+  saveNote,
+  saveProduct,
+  updateOrder,
+  type AccountRow,
+  type AdminOrder,
+  type NoteRow,
+  type ProductRow,
+  type ProfileAccount,
+} from "@/lib/db";
+import { formatMT, parseMT } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+export const Route = createFileRoute("/admin")({
+  head: () => ({
+    meta: [{ title: "Administração — AlphaGamer" }, { name: "robots", content: "noindex" }],
+  }),
+  component: AdminPage,
+});
+
+const ADMIN_PASSWORD = "12345678";
+
+/* ------------------------------------------------------------------ dados */
+
+type OrderKind = "produto" | "recarga" | "acc";
+type OrderStatus = "pago" | "pendente" | "enviado";
+
+type OrderView = {
+  id: string;
+  ref: string;
+  item: string;
+  kind: OrderKind;
+  buyer: string;
+  amount: number;
+  method: string;
+  status: OrderStatus;
+  date: string;
+  raw: AdminOrder;
+};
+
+type AdminData = {
+  profiles: ProfileAccount[] | null;
+  orders: AdminOrder[] | null;
+  notes: NoteRow[] | null;
+  loading: boolean;
+  missing: string[];
+  refresh: () => void;
+};
+
+const AdminDataContext = createContext<AdminData | null>(null);
+
+function useAdminData(): AdminData {
+  const context = useContext(AdminDataContext);
+  if (!context) throw new Error("useAdminData precisa estar dentro do painel admin");
+  return context;
+}
+
+const kindOf = (raw: string | null | undefined): OrderKind =>
+  raw === "produto" ? "produto" : raw === "recarga" ? "recarga" : "acc";
+
+const statusOf = (raw: string | null | undefined): OrderStatus =>
+  raw === "pago" || raw === "enviado" ? raw : "pendente";
+
+const formatDate = (iso: string) => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("pt-PT", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+const formatDay = (iso: string) => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString("pt-PT", { day: "2-digit", month: "2-digit", year: "numeric" });
+};
+
+const relativeTime = (iso: string | null | undefined) => {
+  if (!iso) return "—";
+  const time = Date.parse(iso);
+  if (Number.isNaN(time)) return "—";
+  const seconds = Math.max(0, Math.floor((Date.now() - time) / 1000));
+  if (seconds < 60) return "agora";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h`;
+  return `${Math.floor(seconds / 86400)} d`;
+};
+
+const orderView = (raw: AdminOrder): OrderView => ({
+  id: raw.id,
+  ref: raw.ref || raw.id.slice(0, 8),
+  item: raw.item_name || raw.title || "—",
+  kind: kindOf(raw.kind),
+  buyer: raw.buyer_name || raw.buyer_email || "Sem nome",
+  amount: Number(raw.amount) || 0,
+  method: raw.payment_method || "—",
+  status: statusOf(raw.status),
+  date: formatDate(raw.created_at),
+  raw,
+});
+
+const initials = (name: string) =>
+  name
+    .split(" ")
+    .map((part) => part[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
+const formatPhone = (value: string | null | undefined) => {
+  if (!value) return null;
+  const digits = value.replace(/\D/g, "");
+  const local = digits.startsWith("258") ? digits.slice(3) : digits;
+  return `+258 ${local.slice(0, 2)} ${local.slice(2, 5)} ${local.slice(5)}`;
+};
+
+const TABLE_LABEL: Record<string, string> = {
+  profiles: "perfis (utilizadores)",
+  orders: "compras",
+  products: "produtos",
+  accounts: "contas ACC",
+  notes: "notas",
+};
+
+function MissingTables({ missing }: { missing: string[] }) {
+  if (missing.length === 0) return null;
+  return (
+    <div className="mb-6 flex items-start gap-3 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3.5">
+      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-amber-400/20 text-sm font-bold text-amber-600">
+        !
+      </span>
+      <div className="min-w-0">
+        <p className="font-display text-sm font-semibold">
+          Base de dados por configurar — {missing.map((key) => TABLE_LABEL[key] ?? key).join(", ")}
+        </p>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          Abre o Supabase → SQL Editor, cola o conteúdo de{" "}
+          <span className="font-mono text-foreground">schema.sql</span> (está na raiz do projecto) e
+          clica em <span className="font-medium text-foreground">Run</span>. Depois carrega em
+          Actualizar.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------- utilidades */
+
+const fieldClass =
+  "h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25";
+
+/* ------------------------------------------------------------------ porta */
+
+function AdminPage() {
+  const [unlocked, setUnlocked] = useState(false);
+  return unlocked ? <AdminApp /> : <AdminGate onUnlock={() => setUnlocked(true)} />;
+}
+
+function AdminGate({ onUnlock }: { onUnlock: () => void }) {
+  const [value, setValue] = useState("");
+  const [show, setShow] = useState(false);
+  const [error, setError] = useState("");
+  const [shake, setShake] = useState(0);
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (value === ADMIN_PASSWORD) {
+      setError("");
+      onUnlock();
+      return;
+    }
+    setError("Password incorreta. Tenta novamente.");
+    setShake((n) => n + 1);
+  };
+
+  return (
+    <div className="relative grid min-h-dvh place-items-center overflow-hidden bg-background px-4">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_15%,rgba(249,115,22,0.14),transparent_45%),radial-gradient(circle_at_80%_85%,rgba(249,115,22,0.10),transparent_50%)]"
+      />
+      <div
+        key={shake}
+        className="relative w-full max-w-sm ag-shake"
+        style={shake ? { animation: "ag-shake 0.4s ease-in-out" } : undefined}
+      >
+        <div className="rounded-2xl border border-border bg-surface p-7 shadow-xl shadow-black/5">
+          <div className="flex items-center gap-2.5">
+            <img src="/alphagamer-logo-light.png" alt="" className="size-10 object-contain" />
+            <span className="flex flex-col font-display text-lg font-bold uppercase leading-[0.9]">
+              <span>Alpha</span>
+              <span className="text-primary">Gamer</span>
+            </span>
+          </div>
+
+          <p className="mt-6 font-mono text-[11px] uppercase tracking-widest text-accent">
+            Área reservada
+          </p>
+          <h1 className="mt-1.5 font-display text-2xl font-bold">Administração</h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            Introduz a senha para entrares no painel.
+          </p>
+
+          <form onSubmit={submit} className="mt-6 space-y-3">
+            <div className="relative">
+              <Lock
+                size={16}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                type={show ? "text" : "password"}
+                value={value}
+                onChange={(event) => setValue(event.target.value)}
+                autoFocus
+                aria-label="Senha de administração"
+                placeholder="Senha"
+                className="h-11 w-full rounded-md border border-input bg-background pl-10 pr-11 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+              />
+              <button
+                type="button"
+                onClick={() => setShow((v) => !v)}
+                aria-label={show ? "Ocultar senha" : "Mostrar senha"}
+                className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {show ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+
+            {error && <p className="text-xs font-medium text-destructive">{error}</p>}
+
+            <button
+              type="submit"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+            >
+              Entrar no painel
+              <ChevronRight size={16} />
+            </button>
+          </form>
+
+          <div className="mt-5 flex items-start gap-2 rounded-lg border border-border bg-background px-3 py-2.5">
+            <ShieldCheck size={15} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              Modo demonstração — a senha não é guardada nem enviada para lado nenhum.
+            </p>
+          </div>
+        </div>
+
+        <p className="mt-4 text-center font-mono text-[11px] text-muted-foreground">
+          © 2026 AlphaGamer · Painel interno
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ shell */
+
+type Tab = "dashboard" | "users" | "orders" | "products" | "accounts" | "notes";
+
+const TABS: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "users", label: "Utilizadores", icon: Users },
+  { id: "orders", label: "Compras", icon: ShoppingBag },
+  { id: "products", label: "Produtos", icon: Package },
+  { id: "accounts", label: "ACC · Contas", icon: Boxes },
+  { id: "notes", label: "Notas", icon: StickyNote },
+];
+
+function AdminApp() {
+  const catalog = useCatalog();
+  const [tab, setTab] = useState<Tab>("dashboard");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState<Pick<AdminData, "profiles" | "orders" | "notes">>({
+    profiles: null,
+    orders: null,
+    notes: null,
+  });
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    Promise.all([fetchProfiles(), fetchOrders(), fetchNotes()]).then(
+      ([profiles, orders, notes]) => {
+        if (!alive) return;
+        setState({ profiles, orders, notes });
+        setLoading(false);
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [tick]);
+
+  const refresh = useCallback(() => setTick((value) => value + 1), []);
+
+  const value = useMemo<AdminData>(
+    () => ({
+      ...state,
+      loading: loading || !catalog.ready,
+      missing: [
+        ...(["profiles", "orders", "notes"] as const).filter((key) => state[key] === null),
+        ...(catalog.productsSource === "local" ? ["products"] : []),
+        ...(catalog.accountsSource === "local" ? ["accounts"] : []),
+      ],
+      refresh: () => {
+        refresh();
+        catalog.refetch();
+      },
+    }),
+    [state, loading, catalog, refresh],
+  );
+
+  const go = (next: Tab) => {
+    setTab(next);
+    setMenuOpen(false);
+  };
+
+  const active = TABS.find((item) => item.id === tab)!;
+
+  const sidebar = (
+    <nav className="flex h-full flex-col">
+      <div className="flex items-center gap-2.5 px-5 py-5">
+        <img src="/alphagamer-logo-light.png" alt="" className="size-9 object-contain" />
+        <span className="flex flex-col font-display text-sm font-bold uppercase leading-[0.9]">
+          <span>Alpha</span>
+          <span className="text-primary">Gamer</span>
+        </span>
+        <span className="ml-auto rounded-full bg-accent/15 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-accent">
+          admin
+        </span>
+      </div>
+
+      <div className="px-3 pb-2">
+        <p className="px-2 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+          Gestão
+        </p>
+      </div>
+
+      <ul className="flex-1 space-y-0.5 px-3">
+        {TABS.map((item) => {
+          const Icon = item.icon;
+          const on = item.id === tab;
+          return (
+            <li key={item.id}>
+              <button
+                type="button"
+                onClick={() => go(item.id)}
+                aria-current={on ? "page" : undefined}
+                className={cn(
+                  "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                  on
+                    ? "bg-primary/10 text-primary"
+                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
+                )}
+              >
+                <Icon size={17} aria-hidden="true" />
+                {item.label}
+                {on && <ChevronRight size={15} className="ml-auto" aria-hidden="true" />}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="border-t border-border p-3">
+        <div className="flex items-center gap-3 rounded-lg bg-surface-2 px-3 py-2.5">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
+            <User size={16} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold">Admin AlphaGamer</span>
+            <span className="block truncate text-[11px] text-muted-foreground">sessão local</span>
+          </span>
+        </div>
+        <a
+          href="/"
+          className="mt-2 flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
+        >
+          <LogOut size={14} /> Ver a loja
+        </a>
+      </div>
+    </nav>
+  );
+
+  return (
+    <AdminDataContext.Provider value={value}>
+      <div className="min-h-dvh bg-background lg:flex">
+        {/* Sidebar desktop */}
+        <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r border-border bg-surface lg:block">
+          {sidebar}
+        </aside>
+
+        {/* Sidebar mobile */}
+        {menuOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden">
+            <div
+              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+              onClick={() => setMenuOpen(false)}
+              aria-hidden="true"
+            />
+            <div className="absolute inset-y-0 left-0 w-72 max-w-[85vw] border-r border-border bg-surface shadow-2xl">
+              <button
+                type="button"
+                onClick={() => setMenuOpen(false)}
+                aria-label="Fechar menu"
+                className="absolute right-3 top-4 grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-surface-2"
+              >
+                <X size={18} />
+              </button>
+              {sidebar}
+            </div>
+          </div>
+        )}
+
+        <div className="min-w-0 flex-1">
+          {/* Topbar */}
+          <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur">
+            <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
+              <button
+                type="button"
+                onClick={() => setMenuOpen(true)}
+                aria-label="Abrir menu"
+                className="grid size-9 shrink-0 place-items-center rounded-md border border-border text-muted-foreground transition-colors hover:text-foreground lg:hidden"
+              >
+                <Menu size={18} />
+              </button>
+
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-display text-lg font-bold">{active.label}</p>
+                <p className="hidden truncate text-[11px] text-muted-foreground sm:block">
+                  Painel de controlo AlphaGamer · Supabase em tempo real
+                </p>
+              </div>
+
+              <WhatsAppBadge />
+
+              <button
+                type="button"
+                onClick={refresh}
+                className="hidden shrink-0 items-center gap-1.5 rounded-full border border-accent/35 bg-accent/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-accent transition-colors hover:bg-accent/20 sm:inline-flex"
+              >
+                <Activity size={12} /> {loading ? "a sincronizar…" : "actualizar"}
+              </button>
+            </div>
+          </header>
+
+          <main className="px-4 py-6 sm:px-6 sm:py-8">
+            <MissingTables missing={value.missing} />
+            {tab === "dashboard" && <Dashboard />}
+            {tab === "users" && <UsersPanel />}
+            {tab === "orders" && <OrdersPanel />}
+            {tab === "products" && <ProductsPanel />}
+            {tab === "accounts" && <AccountsPanel />}
+            {tab === "notes" && <NotesPanel />}
+          </main>
+        </div>
+      </div>
+    </AdminDataContext.Provider>
+  );
+}
+
+/* --------------------------------------------------------------- dashboard */
+
+function StatCard({
+  label,
+  value,
+  hint,
+  icon,
+  tone,
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  icon: React.ReactNode;
+  tone?: "primary" | "accent" | "success";
+}) {
+  return (
+    <div className="rounded-xl border border-border bg-surface p-4 sm:p-5">
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-xs font-medium text-muted-foreground">{label}</p>
+        <span
+          className={cn(
+            "grid size-8 shrink-0 place-items-center rounded-lg",
+            tone === "accent"
+              ? "bg-accent/12 text-accent"
+              : tone === "success"
+                ? "bg-[#0f9d58]/12 text-[#0f9d58]"
+                : "bg-primary/12 text-primary",
+          )}
+        >
+          {icon}
+        </span>
+      </div>
+      <p className="mt-3 font-display text-2xl font-bold sm:text-3xl">{value}</p>
+      <p className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
+        <TrendingUp size={12} className="text-[#0f9d58]" aria-hidden="true" />
+        {hint}
+      </p>
+    </div>
+  );
+}
+
+function Dashboard() {
+  const { profiles, orders, loading } = useAdminData();
+  const list = useMemo(() => orders ?? [], [orders]);
+  const people = useMemo(() => profiles ?? [], [profiles]);
+  const views = useMemo(() => list.map(orderView), [list]);
+  const total = views.reduce((sum, order) => sum + order.amount, 0);
+  const online = people.filter((person) => isOnline(person.last_seen)).length;
+  const pending = views.filter((order) => order.status === "pendente").length;
+
+  const byKind = useMemo(() => {
+    const counts: Record<OrderKind, number> = { produto: 0, recarga: 0, acc: 0 };
+    for (const order of views) counts[order.kind] += 1;
+    return counts;
+  }, [views]);
+
+  const weekBars = useMemo(() => {
+    const bars: { day: string; value: number }[] = [];
+    for (let offset = 6; offset >= 0; offset -= 1) {
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      start.setDate(start.getDate() - offset);
+      const end = new Date(start);
+      end.setDate(end.getDate() + 1);
+      const value = list.filter((order) => {
+        const time = Date.parse(order.created_at);
+        return !Number.isNaN(time) && time >= start.getTime() && time < end.getTime();
+      }).length;
+      bars.push({
+        day: start.toLocaleDateString("pt-PT", { weekday: "short" }).replace(".", ""),
+        value,
+      });
+    }
+    return bars;
+  }, [list]);
+
+  const weekCount = weekBars.reduce((sum, bar) => sum + bar.value, 0);
+  const maxBar = Math.max(1, ...weekBars.map((bar) => bar.value));
+  const kindMeta: { key: OrderKind; label: string; color: string }[] = [
+    { key: "recarga", label: "Recargas", color: "bg-primary" },
+    { key: "produto", label: "Produtos", color: "bg-accent" },
+    { key: "acc", label: "ACC · Contas", color: "bg-[#0f9d58]" },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Utilizadores online"
+          value={String(online)}
+          hint="actividade nos últimos 90 segundos"
+          icon={<Activity size={16} />}
+          tone="success"
+        />
+        <StatCard
+          label="Utilizadores registados"
+          value={String(people.length)}
+          hint={loading ? "a sincronizar…" : "contas criadas na loja"}
+          icon={<Users size={16} />}
+        />
+        <StatCard
+          label="Compras realizadas"
+          value={String(views.length)}
+          hint={pending > 0 ? `${pending} por confirmar` : "todas confirmadas"}
+          icon={<ShoppingBag size={16} />}
+          tone="accent"
+        />
+        <StatCard
+          label="Receita acumulada"
+          value={formatMT(total)}
+          hint={`${formatMT(views.length ? total / views.length : 0)} ticket médio`}
+          icon={<Wallet size={16} />}
+        />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <section className="rounded-xl border border-border bg-surface p-4 sm:p-5 lg:col-span-2">
+          <div className="flex items-baseline justify-between">
+            <div>
+              <h2 className="font-display text-base font-semibold">Compras desta semana</h2>
+              <p className="text-[11px] text-muted-foreground">Pedidos registados por dia</p>
+            </div>
+            <span className="font-mono text-xs text-muted-foreground">{weekCount} pedidos</span>
+          </div>
+
+          <div className="mt-6 flex h-48 items-end gap-2 sm:gap-3">
+            {weekBars.map((bar, index) => (
+              <div
+                key={`${bar.day}-${index}`}
+                className="flex min-w-0 flex-1 flex-col items-center gap-2"
+              >
+                <span className="font-mono text-[10px] text-muted-foreground">{bar.value}</span>
+                <div
+                  className="w-full rounded-t-md bg-gradient-to-t from-primary to-primary/60 transition-all"
+                  style={{
+                    height: `${Math.max(2, Math.round((bar.value / maxBar) * 100))}%`,
+                    opacity: bar.value === 0 ? 0.25 : 1,
+                  }}
+                />
+                <span className="text-[10px] text-muted-foreground">{bar.day}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="rounded-xl border border-border bg-surface p-4 sm:p-5">
+          <h2 className="font-display text-base font-semibold">Compras por tipo</h2>
+          <p className="text-[11px] text-muted-foreground">Distribuição de todos os pedidos</p>
+          <div className="mt-5 space-y-4">
+            {kindMeta.map((meta) => {
+              const value = byKind[meta.key];
+              const pct = views.length ? Math.round((value / views.length) * 100) : 0;
+              return (
+                <div key={meta.key}>
+                  <div className="flex items-baseline justify-between text-sm">
+                    <span className="font-medium">{meta.label}</span>
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {pct}% · {value}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface-2">
+                    <div
+                      className={cn("h-full rounded-full", meta.color)}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mt-6 rounded-lg border border-border bg-background p-3">
+            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
+              Ticket médio
+            </p>
+            <p className="mt-1 font-display text-xl font-bold">
+              {formatMT(views.length ? total / views.length : 0)}
+            </p>
+          </div>
+        </section>
+      </div>
+
+      <section className="overflow-hidden rounded-xl border border-border bg-surface">
+        <div className="flex items-center justify-between border-b border-border px-4 py-3 sm:px-5">
+          <div>
+            <h2 className="font-display text-base font-semibold">Compras recentes</h2>
+            <p className="text-[11px] text-muted-foreground">Últimos pedidos registados</p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-primary">
+            <BarChart3 size={12} /> {views.length}
+          </span>
+        </div>
+        {views.length === 0 ? (
+          <p className="px-4 py-10 text-center text-sm text-muted-foreground sm:px-5">
+            {orders === null
+              ? "Sem ligação à tabela de compras — corre o schema.sql para começar."
+              : "Ainda não há pedidos registados."}
+          </p>
+        ) : (
+          <OrdersTable rows={views.slice(0, 6)} compact />
+        )}
+      </section>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------- utilizadores */
+
+function UsersPanel() {
+  const { profiles, orders, loading } = useAdminData();
+  const [query, setQuery] = useState("");
+
+  const rows = useMemo(() => {
+    const list = profiles ?? [];
+    const byUser = new Map<string, { count: number; spent: number }>();
+    for (const order of orders ?? []) {
+      if (!order.user_id) continue;
+      const current = byUser.get(order.user_id) ?? { count: 0, spent: 0 };
+      current.count += 1;
+      current.spent += Number(order.amount) || 0;
+      byUser.set(order.user_id, current);
+    }
+    return list.map((person) => ({
+      id: person.id,
+      name: person.full_name?.trim() || person.email?.split("@")[0] || "Sem nome",
+      email: person.email ?? "—",
+      since: formatDay(person.created_at),
+      orders: byUser.get(person.id)?.count ?? 0,
+      spent: byUser.get(person.id)?.spent ?? 0,
+      online: isOnline(person.last_seen),
+      lastSeen: person.last_seen,
+    }));
+  }, [profiles, orders]);
+
+  const onlineNow = rows.filter((row) => row.online);
+  const filtered = rows.filter(
+    (row) =>
+      row.name.toLowerCase().includes(query.toLowerCase()) ||
+      row.email.toLowerCase().includes(query.toLowerCase()),
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 lg:grid-cols-5">
+        <section className="rounded-xl border border-border bg-surface p-4 sm:p-5 lg:col-span-2">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-base font-semibold">Online agora</h2>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0f9d58]/12 px-2.5 py-1 text-[11px] font-semibold text-[#0f9d58]">
+              <span className="size-1.5 rounded-full bg-[#0f9d58]" /> {onlineNow.length}
+            </span>
+          </div>
+          <ul className="mt-4 space-y-1">
+            {onlineNow.map((person) => (
+              <li
+                key={person.id}
+                className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-background"
+              >
+                <span className="relative grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 font-semibold text-muted-foreground">
+                  {initials(person.name)}
+                  <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-surface bg-[#0f9d58]" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">{person.name}</span>
+                  <span className="block truncate text-[11px] text-muted-foreground">
+                    {person.email}
+                  </span>
+                </span>
+                <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                  {relativeTime(person.lastSeen)}
+                </span>
+              </li>
+            ))}
+            {onlineNow.length === 0 && (
+              <li className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground">
+                {loading
+                  ? "A verificar sessões…"
+                  : "Ninguém online de momento. Quem abrir a loja com sessão iniciada aparece aqui."}
+              </li>
+            )}
+          </ul>
+        </section>
+
+        <section className="rounded-xl border border-border bg-surface lg:col-span-3">
+          <div className="flex flex-col gap-3 border-b border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+            <div>
+              <h2 className="font-display text-base font-semibold">Utilizadores registados</h2>
+              <p className="text-[11px] text-muted-foreground">
+                {rows.length} {rows.length === 1 ? "conta" : "contas"}
+                {query.trim()
+                  ? ` · ${filtered.length} ${filtered.length === 1 ? "encontrada" : "encontradas"}`
+                  : ""}
+              </p>
+            </div>
+            <div className="relative">
+              <Search
+                size={15}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Procurar nome ou email"
+                aria-label="Procurar utilizador"
+                className="h-9 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25 sm:w-64"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-sm">
+              <thead>
+                <tr className="border-b border-border text-left font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  <th className="px-4 py-2.5 font-medium sm:px-5">Utilizador</th>
+                  <th className="px-4 py-2.5 font-medium">Desde</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Pedidos</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Gasto</th>
+                  <th className="px-4 py-2.5 font-medium sm:px-5">Estado</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {filtered.map((person) => (
+                  <tr key={person.id} className="transition-colors hover:bg-background/70">
+                    <td className="px-4 py-3 sm:px-5">
+                      <p className="font-medium">{person.name}</p>
+                      <p className="text-[11px] text-muted-foreground">{person.email}</p>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                      {person.since}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono">{person.orders}</td>
+                    <td className="px-4 py-3 text-right font-mono">{formatMT(person.spent)}</td>
+                    <td className="px-4 py-3 sm:px-5">
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium",
+                          person.online
+                            ? "bg-[#0f9d58]/12 text-[#0f9d58]"
+                            : "bg-surface-2 text-muted-foreground",
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "size-1.5 rounded-full",
+                            person.online ? "bg-[#0f9d58]" : "bg-muted-foreground",
+                          )}
+                        />
+                        {person.online ? "Online" : `visto ${relativeTime(person.lastSeen)}`}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+                {filtered.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={5}
+                      className="px-4 py-10 text-center text-sm text-muted-foreground sm:px-5"
+                    >
+                      {profiles === null
+                        ? "Sem ligação à tabela de perfis — corre o schema.sql para começar."
+                        : rows.length === 0
+                          ? "Ainda não há utilizadores registados."
+                          : `Sem resultados para “${query}”.`}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ compras */
+
+const KIND_LABEL: Record<OrderKind, string> = {
+  produto: "Produto",
+  recarga: "Recarga",
+  acc: "ACC",
+};
+
+const STATUS_STYLE: Record<OrderStatus, string> = {
+  pago: "bg-[#0f9d58]/12 text-[#0f9d58]",
+  pendente: "bg-amber-500/12 text-amber-600",
+  enviado: "bg-primary/12 text-primary",
+};
+
+function OrdersTable({
+  rows,
+  compact,
+  onSelect,
+}: {
+  rows: OrderView[];
+  compact?: boolean;
+  onSelect?: (order: OrderView) => void;
+}) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[720px] text-sm">
+        <thead>
+          <tr className="border-b border-border text-left font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+            <th className="px-4 py-2.5 font-medium sm:px-5">Referência</th>
+            <th className="px-4 py-2.5 font-medium">Artigo</th>
+            {!compact && <th className="px-4 py-2.5 font-medium">Comprador</th>}
+            <th className="px-4 py-2.5 text-right font-medium">Valor</th>
+            {!compact && <th className="px-4 py-2.5 font-medium">Método</th>}
+            <th className="px-4 py-2.5 font-medium">Estado</th>
+            <th className="px-4 py-2.5 font-medium sm:px-5">Data</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {rows.map((order) => (
+            <tr
+              key={order.id}
+              onClick={() => onSelect?.(order)}
+              className={cn(
+                "transition-colors hover:bg-background/70",
+                onSelect && "cursor-pointer",
+              )}
+            >
+              <td className="px-4 py-3 font-mono text-xs sm:px-5">{order.ref}</td>
+              <td className="px-4 py-3">
+                <p className="font-medium">{order.item}</p>
+                <span className="mt-0.5 inline-block rounded-sm bg-surface-2 px-1.5 py-px font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
+                  {KIND_LABEL[order.kind]}
+                </span>
+              </td>
+              {!compact && <td className="px-4 py-3 text-muted-foreground">{order.buyer}</td>}
+              <td className="px-4 py-3 text-right font-mono">{formatMT(order.amount)}</td>
+              {!compact && <td className="px-4 py-3 text-muted-foreground">{order.method}</td>}
+              <td className="px-4 py-3">
+                <span
+                  className={cn(
+                    "inline-block rounded-full px-2 py-0.5 text-[11px] font-medium capitalize",
+                    STATUS_STYLE[order.status],
+                  )}
+                >
+                  {order.status}
+                </span>
+              </td>
+              <td className="px-4 py-3 font-mono text-xs text-muted-foreground sm:px-5">
+                {order.date}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
+  if (value === null || value === undefined || value === "") return null;
+  return (
+    <div className="flex items-start justify-between gap-4 py-2">
+      <dt className="shrink-0 text-[11px] uppercase tracking-wide text-muted-foreground">
+        {label}
+      </dt>
+      <dd className="min-w-0 break-words text-right text-sm font-medium">{value}</dd>
+    </div>
+  );
+}
+
+function OrderDetail({ order, onClose }: { order: OrderView; onClose: () => void }) {
+  const { refresh } = useAdminData();
+  const [status, setStatus] = useState<OrderStatus>(order.status);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const raw = order.raw;
+
+  const change = async (next: OrderStatus) => {
+    setStatus(next);
+    setBusy(true);
+    setError(null);
+    const result = await updateOrder(order.id, { status: next });
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.error ?? "Não foi possível actualizar o estado.");
+      setStatus(order.status);
+      return;
+    }
+    refresh();
+  };
+
+  const phone = formatPhone(raw.buyer_phone);
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <div
+        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <div className="relative flex h-full w-full max-w-md flex-col border-l border-border bg-background shadow-2xl">
+        <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3.5">
+          <span className="min-w-0 flex-1">
+            <p className="truncate font-mono text-sm font-bold">{order.ref}</p>
+            <p className="truncate text-[11px] text-muted-foreground">
+              {formatDate(raw.created_at)} · {KIND_LABEL[order.kind]}
+            </p>
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar detalhe"
+            className="grid size-9 place-items-center rounded-md border border-border text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <X size={16} />
+          </button>
+        </header>
+
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+          <section className="rounded-xl border border-border bg-surface p-4">
+            <div className="flex items-center gap-3">
+              {raw.item_image ? (
+                <img
+                  src={raw.item_image}
+                  alt=""
+                  className="size-14 shrink-0 rounded-lg border border-border object-cover"
+                />
+              ) : (
+                <span className="grid size-14 shrink-0 place-items-center rounded-lg border border-border bg-surface-2 text-muted-foreground">
+                  <Package size={18} />
+                </span>
+              )}
+              <div className="min-w-0">
+                <p className="truncate font-display text-sm font-semibold">
+                  {raw.item_name || order.item}
+                </p>
+                <p className="truncate text-[11px] text-muted-foreground">
+                  {[raw.item_subtitle, raw.qty && raw.qty > 1 ? `${raw.qty} un.` : null]
+                    .filter(Boolean)
+                    .join(" · ") || KIND_LABEL[order.kind]}
+                </p>
+              </div>
+            </div>
+            <dl className="mt-3 divide-y divide-border border-t border-border">
+              <DetailRow
+                label="Unitário"
+                value={raw.unit_price ? formatMT(Number(raw.unit_price)) : undefined}
+              />
+              <DetailRow label="Frete" value={raw.freight ? formatMT(Number(raw.freight)) : "—"} />
+              <DetailRow
+                label="Total"
+                value={<span className="font-mono">{formatMT(order.amount)}</span>}
+              />
+            </dl>
+          </section>
+
+          <section className="rounded-xl border border-border bg-surface p-4">
+            <h3 className="font-display text-sm font-semibold">Comprador</h3>
+            <dl className="mt-2 divide-y divide-border border-t border-border">
+              <DetailRow label="Nome" value={raw.buyer_name ?? "—"} />
+              <DetailRow label="Email" value={raw.buyer_email} />
+              <DetailRow
+                label="WhatsApp"
+                value={
+                  phone ? (
+                    <a
+                      href={`https://wa.me/${(raw.buyer_phone ?? "").replace(/\D/g, "")}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-primary underline-offset-2 hover:underline"
+                    >
+                      {phone}
+                    </a>
+                  ) : undefined
+                }
+              />
+              <DetailRow
+                label="Conta"
+                value={
+                  raw.user_id ? (
+                    <span className="font-mono text-[11px]">{raw.user_id.slice(0, 8)}</span>
+                  ) : (
+                    "visitante"
+                  )
+                }
+              />
+            </dl>
+          </section>
+
+          {(raw.province || raw.game_id) && (
+            <section className="rounded-xl border border-border bg-surface p-4">
+              <h3 className="font-display text-sm font-semibold">
+                {raw.province ? "Entrega" : "Conta de jogo"}
+              </h3>
+              <dl className="mt-2 divide-y divide-border border-t border-border">
+                <DetailRow label="Província" value={raw.province} />
+                <DetailRow label="Distrito" value={raw.district} />
+                <DetailRow label="Bairro" value={raw.neighbourhood} />
+                <DetailRow label="País" value={raw.country} />
+                <DetailRow label="ID do jogo" value={raw.game_id} />
+                <DetailRow label="Zona" value={raw.zone_id} />
+              </dl>
+            </section>
+          )}
+
+          <section className="rounded-xl border border-border bg-surface p-4">
+            <h3 className="font-display text-sm font-semibold">Pagamento</h3>
+            <dl className="mt-2 divide-y divide-border border-t border-border">
+              <DetailRow label="Método" value={raw.payment_method} />
+              <DetailRow
+                label="Mensagem"
+                value={
+                  raw.proof_message ? (
+                    <span className="block max-w-[60%] whitespace-pre-wrap text-right text-xs leading-relaxed text-muted-foreground">
+                      {raw.proof_message}
+                    </span>
+                  ) : undefined
+                }
+              />
+              <DetailRow label="Ficheiro" value={raw.proof_file_name} />
+            </dl>
+            {raw.proof_image_url ? (
+              <a
+                href={raw.proof_image_url}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-3 block overflow-hidden rounded-lg border border-border"
+              >
+                <img
+                  src={raw.proof_image_url}
+                  alt="Comprovativo da transferência"
+                  className="max-h-64 w-full object-contain bg-surface-2"
+                />
+              </a>
+            ) : (
+              <p className="mt-3 rounded-lg border border-dashed border-border px-3 py-4 text-center text-[11px] text-muted-foreground">
+                Sem screenshot anexado.
+              </p>
+            )}
+          </section>
+
+          <section className="rounded-xl border border-border bg-surface p-4">
+            <h3 className="font-display text-sm font-semibold">Estado do pedido</h3>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              A mudança é guardada de imediato na base de dados.
+            </p>
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              {(["pendente", "pago", "enviado"] as OrderStatus[]).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => void change(option)}
+                  disabled={busy}
+                  className={cn(
+                    "rounded-md border px-2 py-2 text-xs font-medium capitalize transition-colors disabled:opacity-50",
+                    status === option
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border bg-background text-muted-foreground hover:border-primary/50",
+                  )}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+            {error && <p className="mt-3 text-xs text-destructive">{error}</p>}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function OrdersPanel() {
+  const { orders } = useAdminData();
+  const [filter, setFilter] = useState<"tudo" | OrderKind>("tudo");
+  const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const views = useMemo(() => (orders ?? []).map(orderView), [orders]);
+  const term = query.trim().toLowerCase();
+  const rows = views.filter(
+    (order) =>
+      (filter === "tudo" || order.kind === filter) &&
+      (!term ||
+        order.ref.toLowerCase().includes(term) ||
+        order.item.toLowerCase().includes(term) ||
+        order.buyer.toLowerCase().includes(term)),
+  );
+  const total = rows.reduce((sum, order) => sum + order.amount, 0);
+  const selected = views.find((order) => order.id === selectedId) ?? null;
+
+  const filters: { id: "tudo" | OrderKind; label: string }[] = [
+    { id: "tudo", label: "Tudo" },
+    { id: "produto", label: "Produtos" },
+    { id: "recarga", label: "Recargas" },
+    { id: "acc", label: "ACC" },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        {filters.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setFilter(item.id)}
+            className={cn(
+              "rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors",
+              filter === item.id
+                ? "bg-primary text-primary-foreground"
+                : "border border-border bg-surface text-muted-foreground hover:border-primary/50 hover:text-foreground",
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
+        <div className="relative ml-auto">
+          <Search
+            size={14}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Referência, artigo ou comprador"
+            aria-label="Procurar compra"
+            className="h-9 w-full rounded-md border border-input bg-background pl-8 pr-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25 sm:w-72"
+          />
+        </div>
+        <span className="font-mono text-xs text-muted-foreground">
+          {rows.length} pedidos · {formatMT(total)}
+        </span>
+      </div>
+
+      <section className="overflow-hidden rounded-xl border border-border bg-surface">
+        <div className="border-b border-border px-4 py-3 sm:px-5">
+          <h2 className="font-display text-base font-semibold">
+            {filter === "tudo"
+              ? "Todas as compras"
+              : `Compras de ${KIND_LABEL[filter as OrderKind]}`}
+          </h2>
+          <p className="text-[11px] text-muted-foreground">
+            Clica num pedido para veres o comprador, o contact e o comprovativo.
+          </p>
+        </div>
+        {rows.length === 0 ? (
+          <p className="px-4 py-12 text-center text-sm text-muted-foreground sm:px-5">
+            {orders === null
+              ? "Sem ligação à tabela de compras — corre o schema.sql para começar."
+              : term
+                ? `Nenhum pedido corresponde a “${query.trim()}”.`
+                : "Ainda não há pedidos registados."}
+          </p>
+        ) : (
+          <OrdersTable rows={rows} onSelect={(order) => setSelectedId(order.id)} />
+        )}
+      </section>
+
+      {selected && <OrderDetail order={selected} onClose={() => setSelectedId(null)} />}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ produtos */
+
+type EditableProduct = {
+  id: string;
+  name: string;
+  brand: string;
+  price: string;
+  condition: "novo" | "2mao";
+  origin: "nacional" | "internacional";
+  description: string;
+  bio: string;
+  card: string;
+  hero: string;
+  gallery: string[];
+  specs: { label: string; value: string }[];
+  features: string;
+  featured: boolean;
+  active: boolean;
+};
+
+const emptyProduct = (): EditableProduct => ({
+  id: `novo-${Date.now()}`,
+  name: "",
+  brand: "",
+  price: "",
+  condition: "novo",
+  origin: "nacional",
+  description: "",
+  bio: "",
+  card: "",
+  hero: "",
+  gallery: [],
+  specs: [],
+  features: "",
+  featured: false,
+  active: true,
+});
+
+const productFromPhone = (phone: (typeof catalogPhones)[number]): EditableProduct => ({
+  id: phone.id,
+  name: phone.name,
+  brand: phone.brand,
+  price: phone.price,
+  condition: phone.condition,
+  origin: "nacional",
+  description: phone.description,
+  bio: phone.detail,
+  card: phone.cardImage ?? phone.image,
+  hero: phone.image,
+  gallery: phone.gallery ?? [],
+  specs: phone.specs,
+  features: phone.features.join("\n"),
+  featured: false,
+  active: true,
+});
+
+const productFromRow = (row: ProductRow): EditableProduct => ({
+  id: row.id,
+  name: row.name,
+  brand: row.brand,
+  price: row.price,
+  condition: row.condition === "2mao" ? "2mao" : "novo",
+  origin: row.origin === "internacional" ? "internacional" : "nacional",
+  description: row.description,
+  bio: row.bio,
+  card: row.card_image,
+  hero: row.hero_image,
+  gallery: Array.isArray(row.gallery) ? row.gallery : [],
+  specs: Array.isArray(row.specs) ? row.specs : [],
+  features: (Array.isArray(row.features) ? row.features : []).join("\n"),
+  featured: row.featured === true,
+  active: row.active !== false,
+});
+
+const productToRow = (draft: EditableProduct, position: number): ProductRow => ({
+  id: draft.id,
+  name: draft.name.trim(),
+  brand: draft.brand.trim(),
+  price: draft.price.trim(),
+  condition: draft.condition,
+  origin: draft.origin,
+  description: draft.description,
+  bio: draft.bio,
+  card_image: draft.card.trim(),
+  hero_image: draft.hero.trim() || draft.card.trim(),
+  gallery: draft.gallery,
+  specs: draft.specs,
+  features: draft.features
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean),
+  featured: draft.featured,
+  active: draft.active,
+  position,
+});
+
+function ProductsPanel() {
+  const { productRows, productsSource, refetch } = useCatalog();
+  const [items, setItems] = useState<EditableProduct[]>(() => catalogPhones.map(productFromPhone));
+  const [origin, setOrigin] = useState<"nacional" | "internacional">("nacional");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<EditableProduct | null>(null);
+  const [dbError, setDbError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (productRows) setItems(productRows.map(productFromRow));
+  }, [productRows]);
+
+  const visible = items.filter((item) => item.origin === origin);
+  const selected = items.find((item) => item.id === selectedId) ?? null;
+
+  const open = (item: EditableProduct | null) => {
+    setSelectedId(item?.id ?? null);
+    setDbError(null);
+    setDraft(item ? structuredClone(item) : { ...emptyProduct(), origin });
+  };
+
+  const close = () => {
+    setSelectedId(null);
+    setDraft(null);
+    setDbError(null);
+  };
+
+  const save = async () => {
+    if (!draft || !draft.name.trim()) return;
+    const position = Math.max(
+      0,
+      items.findIndex((item) => item.id === draft.id),
+    );
+    setDbError(null);
+    const result = await saveProduct(productToRow(draft, position));
+    if (!result.ok) {
+      setDbError(result.error ?? "Não foi possível guardar o artigo.");
+      return;
+    }
+    setItems((prev) => {
+      const exists = prev.some((item) => item.id === draft.id);
+      return exists ? prev.map((item) => (item.id === draft.id ? draft : item)) : [...prev, draft];
+    });
+    refetch();
+    close();
+  };
+
+  const remove = async (id: string) => {
+    setDbError(null);
+    const result = await removeProduct(id);
+    if (!result.ok) {
+      setDbError(result.error ?? "Não foi possível remover o artigo.");
+      return;
+    }
+    setItems((prev) => prev.filter((item) => item.id !== id));
+    if (selectedId === id) close();
+    refetch();
+  };
+
+  const toggleActive = async (item: EditableProduct) => {
+    const next = { ...item, active: !item.active };
+    const position = Math.max(
+      0,
+      items.findIndex((entry) => entry.id === item.id),
+    );
+    setDbError(null);
+    const result = await saveProduct(productToRow(next, position));
+    if (!result.ok) {
+      setDbError(result.error ?? "Não foi possível actualizar o artigo.");
+      return;
+    }
+    setItems((prev) => prev.map((entry) => (entry.id === item.id ? next : entry)));
+    refetch();
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-surface-2 p-1">
+          {(["nacional", "internacional"] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              onClick={() => setOrigin(option)}
+              aria-pressed={origin === option}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                origin === option
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {option === "internacional" && <Globe size={13} />}
+              {option === "internacional" ? "Internacionais master" : "Nacionais"}
+            </button>
+          ))}
+        </div>
+
+        <span className="font-mono text-xs text-muted-foreground">
+          {visible.length} artigos ·{" "}
+          {productsSource === "local" ? "catálogo local" : "base de dados"}
+        </span>
+
+        <button
+          type="button"
+          onClick={() => open(null)}
+          className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+        >
+          <Plus size={15} /> Publicar artigo
+        </button>
+      </div>
+
+      {dbError && (
+        <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">
+          {dbError}
+        </p>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-5">
+        <section className="lg:col-span-3">
+          {visible.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-14 text-center">
+              <Package size={26} className="mx-auto text-muted-foreground" aria-hidden="true" />
+              <p className="mt-3 font-display text-base font-semibold">Ainda sem artigos</p>
+              <p className="mx-auto mt-1 max-w-xs text-sm text-muted-foreground">
+                Publica o primeiro artigo desta categoria para aparecer na loja.
+              </p>
+            </div>
+          ) : (
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {visible.map((item) => (
+                <li
+                  key={item.id}
+                  className="group overflow-hidden rounded-xl border border-border bg-surface"
+                >
+                  <div className="flex gap-3 p-3">
+                    <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-lg border border-border bg-background">
+                      {item.card ? (
+                        <img src={item.card} alt="" className="size-full object-cover" />
+                      ) : (
+                        <ImagePlus size={18} className="text-muted-foreground" />
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-display text-sm font-semibold">
+                        {item.name || "Sem nome"}
+                      </p>
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {item.brand} · {item.condition === "novo" ? "novo" : "2ª mão"}
+                      </p>
+                      <p className="mt-1 font-mono text-sm font-bold text-primary">
+                        {item.price || "—"}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 border-t border-border bg-background/60 px-3 py-2">
+                    <button
+                      type="button"
+                      onClick={() => open(item)}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-medium transition-colors hover:border-primary/60"
+                    >
+                      <Pencil size={12} /> Editar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void toggleActive(item)}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-medium transition-colors hover:border-primary/60"
+                    >
+                      {item.active ? <Eye size={12} /> : <EyeOff size={12} />}
+                      {item.active ? "Publicado" : "Oculto"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void remove(item.id)}
+                      className="ml-auto inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-destructive"
+                    >
+                      <Trash2 size={12} /> Remover
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="lg:col-span-2">
+          {draft ? (
+            <div className="rounded-xl border border-primary/40 bg-surface">
+              <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-widest text-accent">
+                    {draft.origin === "internacional" ? "Internacional master" : "Artigo nacional"}
+                  </p>
+                  <h2 className="font-display text-sm font-semibold">
+                    {selected ? "Editar artigo" : "Novo artigo"}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={close}
+                  aria-label="Fechar editor"
+                  className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-2"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="max-h-[70vh] space-y-3 overflow-y-auto p-4">
+                <Field label="Nome do artigo">
+                  <input
+                    value={draft.name}
+                    onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                    placeholder="Oppo R11s"
+                    className={fieldClass}
+                  />
+                </Field>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Marca">
+                    <input
+                      value={draft.brand}
+                      onChange={(event) => setDraft({ ...draft, brand: event.target.value })}
+                      placeholder="Oppo"
+                      className={fieldClass}
+                    />
+                  </Field>
+                  <Field
+                    label="Preço"
+                    hint={
+                      parseMT(draft.price) > 0
+                        ? `Normalizado: ${formatMT(parseMT(draft.price))}`
+                        : undefined
+                    }
+                  >
+                    <input
+                      value={draft.price}
+                      onChange={(event) => setDraft({ ...draft, price: event.target.value })}
+                      placeholder="5.500 MT"
+                      className={fieldClass}
+                    />
+                  </Field>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Condição">
+                    <select
+                      value={draft.condition}
+                      onChange={(event) =>
+                        setDraft({ ...draft, condition: event.target.value as "novo" | "2mao" })
+                      }
+                      className={cn(fieldClass, "cursor-pointer")}
+                    >
+                      <option value="novo">Novo</option>
+                      <option value="2mao">2ª mão</option>
+                    </select>
+                  </Field>
+                  <Field label="Categoria">
+                    <select
+                      value={draft.origin}
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          origin: event.target.value as "nacional" | "internacional",
+                        })
+                      }
+                      className={cn(fieldClass, "cursor-pointer")}
+                    >
+                      <option value="nacional">Nacional</option>
+                      <option value="internacional">Internacional master</option>
+                    </select>
+                  </Field>
+                </div>
+
+                <Field label="Rótulo curto (aparece no cartão)">
+                  <input
+                    value={draft.bio}
+                    onChange={(event) => setDraft({ ...draft, bio: event.target.value })}
+                    placeholder="novo · garantia da loja"
+                    className={fieldClass}
+                  />
+                </Field>
+
+                <Field label="Descrição completa">
+                  <textarea
+                    value={draft.description}
+                    onChange={(event) => setDraft({ ...draft, description: event.target.value })}
+                    rows={4}
+                    className="w-full resize-none rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                  />
+                </Field>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <ImageSlot
+                    label="Imagem principal do card"
+                    hint="É esta que os users veem na loja."
+                    value={draft.card}
+                    onChange={(card) => setDraft({ ...draft, card })}
+                    placeholder="/r11s.png"
+                    frame="aspect-[4/3]"
+                  >
+                    <div className="space-y-1 border-t border-border px-2 py-1.5">
+                      <p className="truncate text-[11px] font-semibold">
+                        {draft.name || "Sem nome"}
+                      </p>
+                      <p className="truncate font-mono text-[11px] font-bold text-primary">
+                        {draft.price || "—"}
+                      </p>
+                    </div>
+                  </ImageSlot>
+                  <ImageSlot
+                    label="Imagem de visualização"
+                    hint="A primeira que aparece ao abrir."
+                    value={draft.hero}
+                    onChange={(hero) => setDraft({ ...draft, hero })}
+                    placeholder="/r11s.png"
+                    frame="aspect-square"
+                  />
+                </div>
+
+                <Field label="Mais fotos (uma URL por linha)">
+                  <textarea
+                    value={draft.gallery.join("\n")}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        gallery: event.target.value.split("\n").filter(Boolean),
+                      })
+                    }
+                    rows={3}
+                    placeholder={"/r11s-2.png\n/r11s-3.png"}
+                    className="w-full resize-none rounded-md border border-input bg-background px-3 py-2.5 font-mono text-xs outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                  />
+                  {draft.gallery.length > 0 ? (
+                    <div className="mt-2 grid grid-cols-4 gap-2">
+                      {draft.gallery.map((photo, index) => (
+                        <span
+                          key={`${photo}-${index}`}
+                          className="relative aspect-[4/3] overflow-hidden rounded-md border border-border bg-background"
+                        >
+                          <PreviewImage src={photo} />
+                          <button
+                            type="button"
+                            aria-label="Remover foto"
+                            onClick={() =>
+                              setDraft({
+                                ...draft,
+                                gallery: draft.gallery.filter((_, i) => i !== index),
+                              })
+                            }
+                            className="absolute right-1 top-1 grid size-5 place-items-center rounded bg-black/70 text-white transition-colors hover:bg-black"
+                          >
+                            <X size={11} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-2 font-mono text-[11px] text-muted-foreground">
+                      Sem fotos extra — fica só com a imagem de visualização.
+                    </p>
+                  )}
+                </Field>
+
+                <Field label="Especificações (label | valor)">
+                  <div className="space-y-2">
+                    {draft.specs.map((spec, index) => (
+                      <div key={`${spec.label}-${index}`} className="flex gap-2">
+                        <input
+                          value={spec.label}
+                          onChange={(event) => {
+                            const specs = [...draft.specs];
+                            specs[index] = { ...specs[index]!, label: event.target.value };
+                            setDraft({ ...draft, specs });
+                          }}
+                          placeholder="RAM"
+                          className={cn(fieldClass, "h-9")}
+                        />
+                        <input
+                          value={spec.value}
+                          onChange={(event) => {
+                            const specs = [...draft.specs];
+                            specs[index] = { ...specs[index]!, value: event.target.value };
+                            setDraft({ ...draft, specs });
+                          }}
+                          placeholder="6 GB"
+                          className={cn(fieldClass, "h-9")}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraft({ ...draft, specs: draft.specs.filter((_, i) => i !== index) })
+                          }
+                          aria-label="Remover especificação"
+                          className="grid size-9 shrink-0 place-items-center rounded-md border border-border text-muted-foreground transition-colors hover:text-destructive"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft({ ...draft, specs: [...draft.specs, { label: "", value: "" }] })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-border px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground"
+                    >
+                      <Plus size={12} /> Adicionar linha
+                    </button>
+                  </div>
+                </Field>
+
+                <Field label="Destaques (um por linha)">
+                  <textarea
+                    value={draft.features}
+                    onChange={(event) => setDraft({ ...draft, features: event.target.value })}
+                    rows={3}
+                    placeholder={"Garantia de 12 meses\nEntrega em todas as províncias"}
+                    className="w-full resize-none rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                  />
+                </Field>
+              </div>
+
+              <div className="flex gap-2 border-t border-border px-4 py-3">
+                <button
+                  type="button"
+                  onClick={close}
+                  className="h-10 flex-1 rounded-md border border-border text-sm font-medium transition-colors hover:border-primary/60"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void save()}
+                  disabled={!draft.name.trim()}
+                  className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45"
+                >
+                  <Check size={15} /> Guardar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-12 text-center">
+              <Pencil size={24} className="mx-auto text-muted-foreground" aria-hidden="true" />
+              <p className="mt-3 font-display text-base font-semibold">Editor</p>
+              <p className="mx-auto mt-1 max-w-[24ch] text-sm text-muted-foreground">
+                Escolhe um artigo para editar ou publica um novo.
+              </p>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string | undefined;
+  children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <label className="mb-1.5 block text-xs font-medium text-muted-foreground">{label}</label>
+      {children}
+      {hint && <p className="mt-1 font-mono text-[11px] text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+function PreviewImage({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <img
+      src={src}
+      alt=""
+      onError={() => setFailed(true)}
+      className="absolute inset-0 size-full object-cover"
+    />
+  );
+}
+
+function ImageSlot({
+  label,
+  hint,
+  value,
+  onChange,
+  placeholder,
+  frame = "aspect-[4/3]",
+  children,
+}: {
+  label: string;
+  hint?: string | undefined;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  frame?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div>
+      <label className="mb-1.5 block text-xs font-medium text-muted-foreground">{label}</label>
+      <input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        className={cn(fieldClass, "font-mono text-xs")}
+      />
+      <div className="mt-2 overflow-hidden rounded-lg border border-border bg-background">
+        <div className={cn("relative grid place-items-center bg-surface-2", frame)}>
+          <ImagePlus size={16} className="text-muted-foreground" aria-hidden="true" />
+          {value && <PreviewImage key={value} src={value} />}
+        </div>
+        {children}
+      </div>
+      {hint && <p className="mt-1 font-mono text-[11px] text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------- contas ACC */
+
+type EditableAccount = {
+  id: string;
+  name: string;
+  game: string;
+  level: string;
+  created: string;
+  prime: string;
+  region: string;
+  price: string;
+  status: string;
+  summary: string;
+  description: string;
+  card: string;
+  hero: string;
+  gallery: string[];
+  highlights: string;
+  featured: boolean;
+  active: boolean;
+};
+
+const emptyAccount = (): EditableAccount => ({
+  id: `acc-${Date.now()}`,
+  name: "",
+  game: "Free Fire",
+  level: "",
+  created: "",
+  prime: "",
+  region: "",
+  price: "",
+  status: "pronta a jogar",
+  summary: "",
+  description: "",
+  card: "",
+  hero: "",
+  gallery: [],
+  highlights: "",
+  featured: false,
+  active: true,
+});
+
+const GAME_OPTIONS = [
+  "Free Fire",
+  "PUBG Mobile",
+  "Roblox",
+  "Mobile Legends",
+  "Call of Duty",
+  "Clash Royale",
+  "eFootball",
+  "EA FC 27",
+];
+
+const GAME_SLUGS: Record<string, string> = {
+  "Free Fire": "free-fire",
+  "PUBG Mobile": "pubg",
+  Roblox: "roblox",
+  "Mobile Legends": "mobile-legends",
+  "Call of Duty": "call-of-duty",
+  "Clash Royale": "clash-royale",
+  eFootball: "efootball",
+  "EA FC 27": "fc-27",
+};
+
+const gameLabelOf = (slug: string) =>
+  Object.keys(GAME_SLUGS).find((label) => GAME_SLUGS[label] === slug) ?? slug;
+
+const splitLines = (value: string) =>
+  value
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+const accountFromAccount = (account: (typeof catalogAccounts)[number]): EditableAccount => ({
+  id: account.id,
+  name: account.name,
+  game: account.gameLabel,
+  level: String(account.level || ""),
+  created: String(account.created || ""),
+  prime: account.prime,
+  region: account.region,
+  price: account.price,
+  status: account.status,
+  summary: account.summary,
+  description: account.description,
+  card: account.cardImage ?? account.image,
+  hero: account.image,
+  gallery: account.gallery,
+  highlights: account.highlights.join("\n"),
+  featured: true,
+  active: true,
+});
+
+const accountFromRow = (row: AccountRow): EditableAccount => ({
+  id: row.id,
+  name: row.name,
+  game: row.game_label || gameLabelOf(row.game),
+  level: row.level ? String(row.level) : "",
+  created: row.created_year ? String(row.created_year) : "",
+  prime: row.prime ?? "",
+  region: row.region,
+  price: row.price,
+  status: row.status,
+  summary: row.summary,
+  description: row.description,
+  card: row.card_image,
+  hero: row.hero_image,
+  gallery: Array.isArray(row.gallery) ? row.gallery : [],
+  highlights: (Array.isArray(row.highlights) ? row.highlights : []).join("\n"),
+  featured: row.featured === true,
+  active: row.active !== false,
+});
+
+const accountToRow = (draft: EditableAccount, position: number): AccountRow => ({
+  id: draft.id,
+  name: draft.name.trim(),
+  game: GAME_SLUGS[draft.game] ?? "free-fire",
+  game_label: draft.game,
+  level: Number(draft.level) || 0,
+  created_year: Number(draft.created) || 0,
+  region: draft.region.trim(),
+  prime: draft.prime.trim(),
+  price: draft.price.trim(),
+  status: draft.status.trim(),
+  summary: draft.summary.trim(),
+  description: draft.description,
+  highlights: splitLines(draft.highlights),
+  card_image: draft.card.trim(),
+  hero_image: draft.hero.trim() || draft.card.trim(),
+  gallery: draft.gallery,
+  featured: draft.featured,
+  active: draft.active,
+  position,
+});
+
+function AccountsPanel() {
+  const { accountRows, accountsSource, refetch } = useCatalog();
+  const [items, setItems] = useState<EditableAccount[]>(() =>
+    catalogAccounts.map(accountFromAccount),
+  );
+  const [draft, setDraft] = useState<EditableAccount | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [dbError, setDbError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (accountRows) setItems(accountRows.map(accountFromRow));
+  }, [accountRows]);
+
+  const open = (account: EditableAccount | null) => {
+    setSelectedId(account?.id ?? null);
+    setDbError(null);
+    setDraft(account ? structuredClone(account) : emptyAccount());
+  };
+  const close = () => {
+    setSelectedId(null);
+    setDraft(null);
+    setDbError(null);
+  };
+
+  const persist = async (next: EditableAccount, position: number) => {
+    setDbError(null);
+    const result = await saveAccount(accountToRow(next, position));
+    if (!result.ok) {
+      setDbError(result.error ?? "Não foi possível guardar a conta.");
+      return false;
+    }
+    setItems((prev) =>
+      prev.some((item) => item.id === next.id)
+        ? prev.map((item) => (item.id === next.id ? next : item))
+        : [...prev, next],
+    );
+    refetch();
+    return true;
+  };
+
+  const save = async () => {
+    if (!draft || !draft.name.trim()) return;
+    const position = Math.max(
+      0,
+      items.findIndex((item) => item.id === draft.id),
+    );
+    if (await persist(draft, position)) close();
+  };
+
+  const remove = async (id: string) => {
+    setDbError(null);
+    const result = await removeAccount(id);
+    if (!result.ok) {
+      setDbError(result.error ?? "Não foi possível remover a conta.");
+      return;
+    }
+    setItems((prev) => prev.filter((item) => item.id !== id));
+    if (selectedId === id) close();
+    refetch();
+  };
+
+  const toggleFeatured = async (item: EditableAccount) => {
+    const position = Math.max(
+      0,
+      items.findIndex((entry) => entry.id === item.id),
+    );
+    await persist({ ...item, featured: !item.featured }, position);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-mono text-xs text-muted-foreground">
+          {items.length} contas publicadas ·{" "}
+          {items.filter((item) => item.status !== "vendida").length} disponíveis ·{" "}
+          {accountsSource === "local" ? "catálogo local" : "base de dados"}
+        </p>
+        <button
+          type="button"
+          onClick={() => open(null)}
+          className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+        >
+          <Plus size={15} /> Publicar conta
+        </button>
+      </div>
+
+      {dbError && (
+        <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">
+          {dbError}
+        </p>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-5">
+        <section className="lg:col-span-3">
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {items.map((account) => (
+              <li
+                key={account.id}
+                className="overflow-hidden rounded-xl border border-border bg-surface"
+              >
+                <div className="relative aspect-[16/9] overflow-hidden border-b border-border bg-surface-2">
+                  {account.card ? (
+                    <img src={account.card} alt="" className="size-full object-cover" />
+                  ) : (
+                    <span className="grid size-full place-items-center text-muted-foreground">
+                      <ImagePlus size={22} />
+                    </span>
+                  )}
+                  <span className="absolute left-2 top-2 rounded-md bg-black/65 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-white backdrop-blur">
+                    {account.game}
+                  </span>
+                  <span
+                    className={cn(
+                      "absolute right-2 top-2 rounded-md px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide backdrop-blur",
+                      account.active ? "bg-[#0f9d58]/85 text-white" : "bg-black/65 text-white",
+                    )}
+                  >
+                    {account.active ? "publicada" : "oculta"}
+                  </span>
+                </div>
+                <div className="p-3">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="truncate font-display text-sm font-semibold">
+                      {account.name || "Sem nome"}
+                    </p>
+                    <p className="shrink-0 font-mono text-sm font-bold text-primary">
+                      {account.price || "—"}
+                    </p>
+                  </div>
+                  <p className="mt-1 truncate text-[11px] text-muted-foreground">
+                    Nível {account.level || "—"} · {account.region || "—"} · {account.status}
+                  </p>
+                  <div className="mt-2 flex items-center gap-2 border-t border-border pt-2">
+                    <button
+                      type="button"
+                      onClick={() => open(account)}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-medium transition-colors hover:border-primary/60"
+                    >
+                      <Pencil size={12} /> Editar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void toggleFeatured(account)}
+                      title={account.featured ? "Remover da home" : "Colocar em destaque na home"}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors",
+                        account.featured
+                          ? "border-accent/50 bg-accent/10 text-accent"
+                          : "border-border text-muted-foreground hover:border-primary/60",
+                      )}
+                    >
+                      <Star size={12} fill={account.featured ? "currentColor" : "none"} />
+                      {account.featured ? "Destaque" : "Destacar"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void remove(account.id)}
+                      className="ml-auto inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-destructive"
+                    >
+                      <Trash2 size={12} /> Remover
+                    </button>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="lg:col-span-2">
+          {draft ? (
+            <div className="rounded-xl border border-primary/40 bg-surface">
+              <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-widest text-accent">
+                    Conta ACC
+                  </p>
+                  <h2 className="font-display text-sm font-semibold">
+                    {selectedId ? "Editar conta" : "Publicar conta"}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={close}
+                  aria-label="Fechar editor"
+                  className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-2"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="max-h-[70vh] space-y-3 overflow-y-auto p-4">
+                <Field label="Nome da conta">
+                  <input
+                    value={draft.name}
+                    onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                    placeholder="ACC 1111"
+                    className={fieldClass}
+                  />
+                </Field>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Jogo">
+                    <select
+                      value={draft.game}
+                      onChange={(event) => setDraft({ ...draft, game: event.target.value })}
+                      className={cn(fieldClass, "cursor-pointer")}
+                    >
+                      {GAME_OPTIONS.map((game) => (
+                        <option key={game} value={game}>
+                          {game}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field
+                    label="Preço"
+                    hint={
+                      parseMT(draft.price) > 0
+                        ? `Normalizado: ${formatMT(parseMT(draft.price))}`
+                        : undefined
+                    }
+                  >
+                    <input
+                      value={draft.price}
+                      onChange={(event) => setDraft({ ...draft, price: event.target.value })}
+                      placeholder="500 MT"
+                      className={fieldClass}
+                    />
+                  </Field>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <Field label="Nível">
+                    <input
+                      value={draft.level}
+                      onChange={(event) => setDraft({ ...draft, level: event.target.value })}
+                      placeholder="62"
+                      className={fieldClass}
+                    />
+                  </Field>
+                  <Field label="Região">
+                    <input
+                      value={draft.region}
+                      onChange={(event) => setDraft({ ...draft, region: event.target.value })}
+                      placeholder="África"
+                      className={fieldClass}
+                    />
+                  </Field>
+                  <Field label="Estado">
+                    <input
+                      value={draft.status}
+                      onChange={(event) => setDraft({ ...draft, status: event.target.value })}
+                      placeholder="pronta a jogar"
+                      className={fieldClass}
+                    />
+                  </Field>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Ano de criação" hint="Usado nos filtros de /acc">
+                    <input
+                      value={draft.created}
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          created: event.target.value.replace(/\D/g, "").slice(0, 4),
+                        })
+                      }
+                      placeholder="2022"
+                      inputMode="numeric"
+                      maxLength={4}
+                      className={fieldClass}
+                    />
+                  </Field>
+                  <Field label="Prime">
+                    <input
+                      value={draft.prime}
+                      onChange={(event) => setDraft({ ...draft, prime: event.target.value })}
+                      placeholder="Nível 3"
+                      className={fieldClass}
+                    />
+                  </Field>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <ImageSlot
+                    label="Imagem principal do card"
+                    hint="É esta que os users veem na lista."
+                    value={draft.card}
+                    onChange={(card) => setDraft({ ...draft, card })}
+                    placeholder="/acc-1111.jpg"
+                    frame="aspect-[16/9]"
+                  >
+                    <div className="flex items-center justify-between gap-2 border-t border-border px-2 py-1.5">
+                      <p className="truncate text-[11px] font-semibold">
+                        {draft.name || "Sem nome"}
+                      </p>
+                      <p className="shrink-0 font-mono text-[11px] font-bold text-primary">
+                        {draft.price || "—"}
+                      </p>
+                    </div>
+                  </ImageSlot>
+                  <ImageSlot
+                    label="Imagem de visualização"
+                    hint="A primeira ao abrir a conta."
+                    value={draft.hero}
+                    onChange={(hero) => setDraft({ ...draft, hero })}
+                    placeholder="/acc-1111.jpg"
+                    frame="aspect-[16/10]"
+                  />
+                </div>
+
+                <Field label="Mais fotos (uma URL por linha)">
+                  <textarea
+                    value={draft.gallery.join("\n")}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        gallery: event.target.value.split("\n").filter(Boolean),
+                      })
+                    }
+                    rows={3}
+                    placeholder={"/acc-1111-2.jpg\n/acc-1111-3.jpg"}
+                    className="w-full resize-none rounded-md border border-input bg-background px-3 py-2.5 font-mono text-xs outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                  />
+                  {draft.gallery.length > 0 ? (
+                    <div className="mt-2 grid grid-cols-4 gap-2">
+                      {draft.gallery.map((photo, index) => (
+                        <span
+                          key={`${photo}-${index}`}
+                          className="relative aspect-[4/3] overflow-hidden rounded-md border border-border bg-background"
+                        >
+                          <PreviewImage src={photo} />
+                          <button
+                            type="button"
+                            aria-label="Remover foto"
+                            onClick={() =>
+                              setDraft({
+                                ...draft,
+                                gallery: draft.gallery.filter((_, i) => i !== index),
+                              })
+                            }
+                            className="absolute right-1 top-1 grid size-5 place-items-center rounded bg-black/70 text-white transition-colors hover:bg-black"
+                          >
+                            <X size={11} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-2 font-mono text-[11px] text-muted-foreground">
+                      Sem fotos extra — fica só com a imagem de visualização.
+                    </p>
+                  )}
+                </Field>
+
+                <Field label="Resumo (aparece no cartão)">
+                  <input
+                    value={draft.summary}
+                    onChange={(event) => setDraft({ ...draft, summary: event.target.value })}
+                    placeholder="conta Free Fire · pronta a jogar"
+                    className={fieldClass}
+                  />
+                </Field>
+
+                <Field label="Descrição">
+                  <textarea
+                    value={draft.description}
+                    onChange={(event) => setDraft({ ...draft, description: event.target.value })}
+                    rows={4}
+                    className="w-full resize-none rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                  />
+                </Field>
+
+                <Field label="Destaques (um por linha)">
+                  <textarea
+                    value={draft.highlights}
+                    onChange={(event) => setDraft({ ...draft, highlights: event.target.value })}
+                    rows={3}
+                    className="w-full resize-none rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                  />
+                </Field>
+              </div>
+
+              <div className="flex gap-2 border-t border-border px-4 py-3">
+                <button
+                  type="button"
+                  onClick={close}
+                  className="h-10 flex-1 rounded-md border border-border text-sm font-medium transition-colors hover:border-primary/60"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void save()}
+                  disabled={!draft.name.trim()}
+                  className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45"
+                >
+                  <Check size={15} /> Publicar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-12 text-center">
+              <Boxes size={24} className="mx-auto text-muted-foreground" aria-hidden="true" />
+              <p className="mt-3 font-display text-base font-semibold">Publicar ACC</p>
+              <p className="mx-auto mt-1 max-w-[24ch] text-sm text-muted-foreground">
+                Imagem do card, imagem de visualização e galeria numa só ficha.
+              </p>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------- notas */
+
+type Note = {
+  id: string;
+  name: string;
+  email: string;
+  password: string;
+  extra: string;
+  savedAt: number;
+};
+
+const NOTES_KEY = "alphagamer.admin.notes.v1";
+
+const norm = (value: string) =>
+  value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+const emptyNote = (): Note => ({
+  id: `nota-${Date.now()}`,
+  name: "",
+  email: "",
+  password: "",
+  extra: "",
+  savedAt: Date.now(),
+});
+
+const readNotes = (): Note[] => {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(NOTES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? (parsed as Note[]) : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeNotes = (notes: Note[]) => {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
+  } catch {
+    return;
+  }
+};
+
+const maskSecret = (value: string) => (value ? "•".repeat(Math.min(value.length, 14)) : "—");
+
+const noteFromRow = (row: NoteRow): Note => ({
+  id: row.id,
+  name: row.name ?? "",
+  email: row.email ?? "",
+  password: row.password ?? "",
+  extra: row.extra ?? "",
+  savedAt: Date.parse(row.saved_at ?? row.updated_at ?? "") || Date.now(),
+});
+
+const noteToRow = (note: Note): NoteRow => ({
+  id: note.id,
+  name: note.name,
+  email: note.email,
+  password: note.password,
+  extra: note.extra,
+  saved_at: new Date(note.savedAt).toISOString(),
+});
+
+function NotesPanel() {
+  const { notes: noteRows, loading, refresh } = useAdminData();
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [source, setSource] = useState<"db" | "local">("db");
+  const [dbError, setDbError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [draft, setDraft] = useState<Note | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [showFormPassword, setShowFormPassword] = useState(false);
+  const migrated = useRef(false);
+
+  useEffect(() => {
+    if (loading) return;
+    if (noteRows === null) {
+      setSource("local");
+      setNotes(readNotes());
+      return;
+    }
+    if (!migrated.current && noteRows.length === 0) {
+      const local = readNotes();
+      if (local.length > 0) {
+        migrated.current = true;
+        setSource("db");
+        setNotes(local);
+        void Promise.all(local.map((note) => saveNote(noteToRow(note)))).then((results) => {
+          if (results.some((result) => !result.ok)) {
+            setSource("local");
+            setNotes(readNotes());
+            return;
+          }
+          refresh();
+        });
+        return;
+      }
+    }
+    setSource("db");
+    setNotes(noteRows.map(noteFromRow));
+  }, [loading, noteRows, refresh]);
+
+  const open = (note: Note | null) => {
+    setSelectedId(note?.id ?? null);
+    setDbError(null);
+    setDraft(note ? structuredClone(note) : emptyNote());
+    setShowFormPassword(false);
+  };
+
+  const close = () => {
+    setSelectedId(null);
+    setDraft(null);
+    setDbError(null);
+  };
+
+  const save = async () => {
+    if (!draft) return;
+    if (!draft.name.trim() && !draft.email.trim()) return;
+    const saved = { ...draft, savedAt: Date.now() };
+    const next = notes.some((note) => note.id === saved.id)
+      ? notes.map((note) => (note.id === saved.id ? saved : note))
+      : [saved, ...notes];
+    setNotes(next);
+    if (source === "local") {
+      writeNotes(next);
+      close();
+      return;
+    }
+    setDbError(null);
+    const result = await saveNote(noteToRow(saved));
+    if (!result.ok) {
+      setDbError(result.error ?? "Não foi possível guardar a nota.");
+      setNotes(notes);
+      return;
+    }
+    refresh();
+    close();
+  };
+
+  const remove = async (id: string) => {
+    const next = notes.filter((note) => note.id !== id);
+    setNotes(next);
+    if (source === "local") {
+      writeNotes(next);
+      if (selectedId === id) close();
+      return;
+    }
+    setDbError(null);
+    const result = await removeNote(id);
+    if (!result.ok) {
+      setDbError(result.error ?? "Não foi possível remover a nota.");
+      setNotes(notes);
+      return;
+    }
+    if (selectedId === id) close();
+    refresh();
+  };
+
+  const copy = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      return;
+    }
+    setCopied(key);
+    window.setTimeout(() => setCopied((current) => (current === key ? null : current)), 1600);
+  };
+
+  const term = norm(query.trim());
+  const filtered = term
+    ? notes.filter((note) =>
+        norm(`${note.name} ${note.email} ${note.password} ${note.extra}`).includes(term),
+      )
+    : notes;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-mono text-xs text-muted-foreground">
+          {term
+            ? `${filtered.length} de ${notes.length} notas`
+            : notes.length === 1
+              ? "1 nota guardada"
+              : `${notes.length} notas guardadas`}
+          {" · "}
+          {source === "local" ? "neste dispositivo" : "base de dados"}
+        </span>
+
+        <div className="relative w-full sm:ml-auto sm:w-72">
+          <Search
+            size={15}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Pesquisar nome, email ou password"
+            aria-label="Pesquisar notas"
+            className="h-9 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={() => open(null)}
+          className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 sm:ml-0"
+        >
+          <Plus size={15} /> Nova nota
+        </button>
+      </div>
+
+      {dbError && (
+        <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">
+          {dbError}
+        </p>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-5">
+        <section className="lg:col-span-3">
+          {notes.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-14 text-center">
+              <StickyNote size={26} className="mx-auto text-muted-foreground" aria-hidden="true" />
+              <p className="mt-3 font-display text-base font-semibold">Ainda sem notas</p>
+              <p className="mx-auto mt-1 max-w-xs text-sm text-muted-foreground">
+                Guarda aqui o nome da conta ACC, o email e a password para os encontrares rápido.
+              </p>
+              <button
+                type="button"
+                onClick={() => open(null)}
+                className="mt-5 inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+              >
+                <Plus size={15} /> Criar primeira nota
+              </button>
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-14 text-center">
+              <Search size={26} className="mx-auto text-muted-foreground" aria-hidden="true" />
+              <p className="mt-3 font-display text-base font-semibold">Sem resultados</p>
+              <p className="mx-auto mt-1 max-w-xs text-sm text-muted-foreground">
+                Nenhuma nota corresponde a “{query.trim()}”.
+              </p>
+            </div>
+          ) : (
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {filtered.map((note) => (
+                <li
+                  key={note.id}
+                  className="overflow-hidden rounded-xl border border-border bg-surface"
+                >
+                  <div className="flex items-start justify-between gap-2 border-b border-border bg-background/60 px-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="truncate font-display text-sm font-semibold">
+                        {note.name || "Sem nome"}
+                      </p>
+                      <p className="truncate font-mono text-[11px] text-muted-foreground">
+                        {note.email || "sem email"}
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                      {new Date(note.savedAt).toLocaleDateString("pt-PT", {
+                        day: "2-digit",
+                        month: "2-digit",
+                        year: "2-digit",
+                      })}
+                    </span>
+                  </div>
+
+                  <dl className="space-y-2 px-3 pt-3">
+                    <div className="flex items-center gap-2">
+                      <dt className="w-16 shrink-0 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                        Email
+                      </dt>
+                      <dd className="min-w-0 flex-1 truncate font-mono text-xs">
+                        {note.email || "—"}
+                      </dd>
+                      {note.email && (
+                        <button
+                          type="button"
+                          aria-label={`Copiar email de ${note.name || "nota"}`}
+                          onClick={() => copy(`${note.id}-email`, note.email)}
+                          className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
+                        >
+                          {copied === `${note.id}-email` ? (
+                            <Check size={13} className="text-accent" />
+                          ) : (
+                            <Copy size={13} />
+                          )}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <dt className="w-16 shrink-0 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                        Pass
+                      </dt>
+                      <dd className="min-w-0 flex-1 truncate font-mono text-xs">
+                        {revealed === note.id ? note.password || "—" : maskSecret(note.password)}
+                      </dd>
+                      <button
+                        type="button"
+                        aria-label={revealed === note.id ? "Ocultar password" : "Ver password"}
+                        onClick={() =>
+                          setRevealed((current) => (current === note.id ? null : note.id))
+                        }
+                        className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
+                      >
+                        {revealed === note.id ? <EyeOff size={13} /> : <Eye size={13} />}
+                      </button>
+                      {note.password && (
+                        <button
+                          type="button"
+                          aria-label={`Copiar password de ${note.name || "nota"}`}
+                          onClick={() => copy(`${note.id}-pass`, note.password)}
+                          className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
+                        >
+                          {copied === `${note.id}-pass` ? (
+                            <Check size={13} className="text-accent" />
+                          ) : (
+                            <Copy size={13} />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </dl>
+
+                  {note.extra && (
+                    <p className="px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+                      {note.extra}
+                    </p>
+                  )}
+
+                  <div className="mt-1 flex items-center gap-2 border-t border-border bg-background/60 px-3 py-2">
+                    <button
+                      type="button"
+                      onClick={() => open(note)}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-medium transition-colors hover:border-primary/60"
+                    >
+                      <Pencil size={12} /> Editar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => remove(note.id)}
+                      className="ml-auto inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-destructive"
+                    >
+                      <Trash2 size={12} /> Remover
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="lg:col-span-2">
+          {draft ? (
+            <div className="rounded-xl border border-primary/40 bg-surface">
+              <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-widest text-accent">
+                    Credenciais
+                  </p>
+                  <h2 className="font-display text-sm font-semibold">
+                    {selectedId ? "Editar nota" : "Nova nota"}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={close}
+                  aria-label="Fechar editor"
+                  className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-2"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="max-h-[70vh] space-y-3 overflow-y-auto p-4">
+                <Field label="Nome da conta ACC">
+                  <input
+                    value={draft.name}
+                    onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                    placeholder="ACC 1111"
+                    maxLength={80}
+                    className={fieldClass}
+                  />
+                </Field>
+
+                <Field label="Email">
+                  <input
+                    value={draft.email}
+                    onChange={(event) => setDraft({ ...draft, email: event.target.value })}
+                    type="email"
+                    inputMode="email"
+                    placeholder="conta@gmail.com"
+                    maxLength={120}
+                    autoComplete="off"
+                    className={fieldClass}
+                  />
+                </Field>
+
+                <Field label="Password">
+                  <div className="relative">
+                    <input
+                      value={draft.password}
+                      onChange={(event) => setDraft({ ...draft, password: event.target.value })}
+                      type={showFormPassword ? "text" : "password"}
+                      placeholder="password da conta"
+                      maxLength={120}
+                      autoComplete="new-password"
+                      className={cn(fieldClass, "pr-11 font-mono")}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowFormPassword((current) => !current)}
+                      aria-label={showFormPassword ? "Ocultar password" : "Ver password"}
+                      className="absolute right-1 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      {showFormPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
+                </Field>
+
+                <Field label="Anotações">
+                  <textarea
+                    value={draft.extra}
+                    onChange={(event) => setDraft({ ...draft, extra: event.target.value })}
+                    rows={4}
+                    maxLength={500}
+                    placeholder={"Free Fire · nível 62 · PIN do e-mail\nEntregue a ..."}
+                    className="w-full resize-none rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                  />
+                </Field>
+
+                <p className="font-mono text-[11px] text-muted-foreground">
+                  Guardado só neste navegador.
+                </p>
+              </div>
+
+              <div className="flex gap-2 border-t border-border px-4 py-3">
+                <button
+                  type="button"
+                  onClick={close}
+                  className="h-10 flex-1 rounded-md border border-border text-sm font-medium transition-colors hover:border-primary/60"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void save()}
+                  disabled={!draft.name.trim() && !draft.email.trim()}
+                  className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45"
+                >
+                  <Check size={15} /> Guardar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-12 text-center">
+              <Lock size={24} className="mx-auto text-muted-foreground" aria-hidden="true" />
+              <p className="mt-3 font-display text-base font-semibold">Credenciais</p>
+              <p className="mx-auto mt-1 max-w-[24ch] text-sm text-muted-foreground">
+                Nome da conta ACC, email e password com pesquisa rápida.
+              </p>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ extras */
+
+function WhatsAppBadge() {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#25D366]/12 px-2.5 py-1 text-[11px] font-semibold text-[#128C7E]">
+      <WhatsAppIcon size={13} /> suporte
+    </span>
+  );
+}

@@ -389,6 +389,7 @@ export type Account = {
   prime: string;
   price: string;
   image: string;
+  cardImage?: string | undefined;
   status: string;
   summary: string;
   description: string;
@@ -467,6 +468,8 @@ export const accounts: Account[] = [
 
 export const accountById = (id: string) => accounts.find((account) => account.id === id);
 
+export const accountCardImage = (account: Account) => account.cardImage || account.image;
+
 export type AccountFilters = {
   game: string;
   level: string;
@@ -474,8 +477,8 @@ export type AccountFilters = {
   region: string;
 };
 
-export const filterAccounts = (filters: AccountFilters) =>
-  accounts.filter((account) => {
+export const filterAccountList = (list: Account[], filters: AccountFilters) =>
+  list.filter((account) => {
     if (filters.game !== "tudo" && account.game !== filters.game) return false;
     if (filters.region !== "tudo" && account.region !== filters.region) return false;
     if (filters.year !== "tudo" && String(account.created) !== filters.year) return false;
@@ -486,6 +489,8 @@ export const filterAccounts = (filters: AccountFilters) =>
     return true;
   });
 
+export const filterAccounts = (filters: AccountFilters) => filterAccountList(accounts, filters);
+
 export type Phone = {
   id: string;
   name: string;
@@ -493,6 +498,8 @@ export type Phone = {
   detail: string;
   price: string;
   image: string;
+  cardImage?: string | undefined;
+  gallery?: string[] | undefined;
   condition: "novo" | "2mao";
   description: string;
   specs: { label: string; value: string }[];
@@ -600,11 +607,17 @@ export const phones: Phone[] = [
 
 export const phoneById = (id: string) => phones.find((phone) => phone.id === id);
 
+export const phoneCardImage = (phone: Phone) => phone.cardImage || phone.image;
+
 export type PhoneCondition = "tudo" | "novo" | "2mao";
 
-export const searchPhones = (query: string, condition: PhoneCondition = "tudo") => {
+export const searchPhoneList = (
+  list: Phone[],
+  query: string,
+  condition: PhoneCondition = "tudo",
+) => {
   const term = query.trim().toLowerCase();
-  return phones.filter((phone) => {
+  return list.filter((phone) => {
     if (condition !== "tudo" && phone.condition !== condition) return false;
     if (!term) return true;
     return (
@@ -614,3 +627,6 @@ export const searchPhones = (query: string, condition: PhoneCondition = "tudo") 
     );
   });
 };
+
+export const searchPhones = (query: string, condition: PhoneCondition = "tudo") =>
+  searchPhoneList(phones, query, condition);

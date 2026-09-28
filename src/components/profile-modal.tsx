@@ -13,6 +13,7 @@ import {
 import { useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useChrome } from "@/components/chrome-context";
+import { PHONE_DIGITS, isPhoneComplete, normalizePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
 function initials(name: string) {
@@ -34,6 +35,7 @@ export function ProfileModal({
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -45,15 +47,21 @@ export function ProfileModal({
 
   const startEditing = () => {
     setFullName(name);
-    setPhone(profile?.phone ?? "");
+    setPhone(normalizePhone(profile?.phone ?? ""));
     setNotice("");
+    setError("");
     setEditing(true);
   };
 
   const saveProfile = async (event: React.FormEvent) => {
     event.preventDefault();
-    setBusy(true);
     setNotice("");
+    if (phone.trim() && !isPhoneComplete(phone)) {
+      setError("Número inválido.");
+      return;
+    }
+    setError("");
+    setBusy(true);
     const result = await updateProfile({ full_name: fullName.trim(), phone: phone.trim() });
     setBusy(false);
     setNotice(result.ok ? "Perfil actualizado." : (result.error ?? "Não foi possível guardar."));
@@ -192,14 +200,15 @@ export function ProfileModal({
                     htmlFor="profile-name"
                     className="mb-1.5 block text-xs font-medium text-muted-foreground"
                   >
-                    Nome completo
+                    Nome completo ou nome de jogador
                   </label>
                   <input
                     id="profile-name"
                     value={fullName}
-                    onChange={(event) => setFullName(event.target.value)}
+                    onChange={(event) => setFullName(event.target.value.slice(0, 60))}
+                    maxLength={60}
                     className={fieldClass}
-                    placeholder="O teu nome"
+                    placeholder="O teu nome ou gamer tag"
                   />
                 </div>
                 <div>
@@ -207,12 +216,15 @@ export function ProfileModal({
                     htmlFor="profile-phone"
                     className="mb-1.5 block text-xs font-medium text-muted-foreground"
                   >
-                    Telefone
+                    Número do WhatsApp
                   </label>
                   <input
                     id="profile-phone"
                     value={phone}
-                    onChange={(event) => setPhone(event.target.value)}
+                    onChange={(event) => setPhone(normalizePhone(event.target.value))}
+                    inputMode="numeric"
+                    maxLength={PHONE_DIGITS}
+                    aria-invalid={phone.trim().length > 0 && !isPhoneComplete(phone)}
                     className={fieldClass}
                     placeholder="84 000 0000"
                   />
@@ -236,7 +248,11 @@ export function ProfileModal({
               </form>
             )}
 
-            {notice && <p className="text-xs text-accent">{notice}</p>}
+            {error ? (
+              <p className="text-xs text-destructive">{error}</p>
+            ) : (
+              notice && <p className="text-xs text-accent">{notice}</p>
+            )}
 
             <div>
               <div className="mb-2 flex items-center justify-between">

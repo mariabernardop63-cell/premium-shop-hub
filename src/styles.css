@@ -240,7 +240,7 @@
    na tela antiga só com a barra no topo. */
 .ag-boot-skeleton {
   position: fixed;
-  top: 4rem;
+  top: var(--ag-header-h, 4rem);
   bottom: 0;
   left: 0;
   right: 0;
@@ -253,6 +253,22 @@
 
 .ag-boot-skeleton[data-show="true"] {
   display: block;
+}
+
+/* Esqueleto da troca de ecrãs: camada fixa e opaca por cima do conteúdo.
+   Mantém-se <main> montado por baixo, pelo que o rodapé nunca salta — era isso
+   que fazia o ecrã tremer ao abrir um detalhe ou ao mudar de separador no topo.
+   `pointer-events: none` para nenhum botão ficar bloqueado enquanto carrega. */
+.ag-route-overlay {
+  position: fixed;
+  top: var(--ag-header-h, 4rem);
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  overflow: hidden;
+  background: var(--background);
+  pointer-events: none;
 }
 
 .ag-boot-skeleton-inner {

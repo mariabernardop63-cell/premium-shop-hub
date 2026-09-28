@@ -1,6 +1,7 @@
 import type { Session, User } from "@supabase/supabase-js";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { touchPresence } from "@/lib/db";
 import { authErrorMessage, supabase } from "@/lib/supabase";
 import type { OrderRow, ProfileRow } from "@/lib/supabase";
 
@@ -97,6 +98,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       subscription.unsubscribe();
     };
   }, [loadAccount]);
+
+  const userId = user?.id ?? null;
+
+  useEffect(() => {
+    if (!userId) return;
+    const beat = () => void touchPresence(userId);
+    beat();
+    const interval = window.setInterval(() => {
+      if (!document.hidden) beat();
+    }, 30000);
+    const onVisibility = () => {
+      if (!document.hidden) beat();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [userId]);
 
   const refresh = useCallback(async () => {
     const {

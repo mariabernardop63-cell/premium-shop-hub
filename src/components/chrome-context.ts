@@ -1,9 +1,12 @@
 import { createContext, useContext } from "react";
+import type { CheckoutItem } from "@/lib/checkout";
 
 export type AuthMode = "signin" | "signup" | "reset";
 
 export type ChromeContextValue = {
   openChat: (message?: string) => void;
+  openGroupChat: () => void;
+  openCheckout: (item: CheckoutItem) => void;
   startAuth: (mode?: AuthMode) => void;
   requireAuth: (action?: () => void) => boolean;
   setBuyBar: (visible: boolean) => void;

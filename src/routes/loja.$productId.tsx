@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { BuyBar } from "@/components/buy-bar";
 import { ProductPhoto } from "@/components/product-photo";
 import { useChrome } from "@/components/chrome-context";
-import { phoneById } from "@/lib/catalog";
+import { useCatalog } from "@/components/catalog-provider";
 
 export const Route = createFileRoute("/loja/$productId")({
   head: () => ({
@@ -22,8 +22,9 @@ function ProductDetailsPage() {
 
 function ProductDetails() {
   const { productId } = Route.useParams();
-  const { openChat, setBuyBar } = useChrome();
-  const phone = phoneById(productId);
+  const { openChat, openCheckout, setBuyBar } = useChrome();
+  const { phones } = useCatalog();
+  const phone = phones.find((entry) => entry.id === productId);
 
   useEffect(() => {
     setBuyBar(true);
@@ -47,6 +48,8 @@ function ProductDetails() {
     );
   }
 
+  const photos = phone.gallery ?? [];
+
   return (
     <>
       <div className="mx-auto w-full max-w-6xl px-4 py-8 pb-32 sm:px-6 sm:py-10 sm:pb-28">
@@ -62,16 +65,18 @@ function ProductDetails() {
             <div className="relative aspect-square overflow-hidden rounded-xl border border-border bg-surface-2">
               <ProductPhoto src={phone.image} alt={`${phone.name}, telemóvel à venda`} />
             </div>
-            <div className="mt-3 grid grid-cols-4 gap-3">
-              {[0, 1, 2, 3].map((index) => (
-                <div
-                  key={index}
-                  className="relative aspect-[4/3] overflow-hidden rounded-lg border border-border bg-surface"
-                >
-                  <ProductPhoto src={phone.image} alt={`${phone.name}, vista ${index + 1}`} />
-                </div>
-              ))}
-            </div>
+            {photos.length > 0 && (
+              <div className="mt-3 grid grid-cols-4 gap-3">
+                {photos.map((photo, index) => (
+                  <div
+                    key={`${photo}-${index}`}
+                    className="relative aspect-[4/3] overflow-hidden rounded-lg border border-border bg-surface"
+                  >
+                    <ProductPhoto src={photo} alt={`${phone.name}, vista ${index + 2}`} />
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
 
           <section className="min-w-0">
@@ -122,7 +127,17 @@ function ProductDetails() {
               </div>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <button
-                  onClick={() => openChat()}
+                  onClick={() =>
+                    openCheckout({
+                      kind: "product",
+                      id: phone.id,
+                      name: phone.name,
+                      price: phone.price,
+                      image: phone.image,
+                      subtitle: `${phone.brand} · ${phone.detail}`,
+                      detail: phone.detail,
+                    })
+                  }
                   className="rounded-md bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
                 >
                   Comprar
@@ -155,7 +170,17 @@ function ProductDetails() {
           <span className="sm:hidden">Chat</span>
         </button>
         <button
-          onClick={() => openChat()}
+          onClick={() =>
+            openCheckout({
+              kind: "product",
+              id: phone.id,
+              name: phone.name,
+              price: phone.price,
+              image: phone.image,
+              subtitle: `${phone.brand} · ${phone.detail}`,
+              detail: phone.detail,
+            })
+          }
           className="rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 sm:px-5 sm:py-3"
         >
           Comprar

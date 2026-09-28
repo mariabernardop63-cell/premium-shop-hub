@@ -139,7 +139,7 @@ export function SupportChat({
             </button>
             <span className="relative grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-white/20">
               <img
-                src="/alphagamer-logo.png"
+                src="/alphagamer-logo-light.png"
                 alt=""
                 aria-hidden="true"
                 className="size-8 object-contain"

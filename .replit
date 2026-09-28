@@ -1,4 +1,4 @@
-modules = ["nodejs-20", "web", "python-base-3.13"]
+modules = ["nodejs-20", "web"]
 
 [nix]
 channel = "stable-25_05"
@@ -27,8 +27,21 @@ outputType = "webview"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "bun run dev -- --host 0.0.0.0 --port 5000 --strictPort"
+# Serve the production bundle, not `vite dev`: the dev client graph is ~14 MB and
+# hydration lagged long enough that every control stayed dead on first paint.
+# `nitro: false` (see vite.config.ts) makes `vite build` emit dist/server/server.js,
+# which is exactly what `vite preview` boots. Build is ~3 s, so the public link is
+# fast from the first request.
+args = "bun install && bun run build && bun run preview -- --host 0.0.0.0 --port 5000 --strictPort"
 waitForPort = 5000
+
+[[ports]]
+localPort = 3000
+externalPort = 3002
+
+[[ports]]
+localPort = 4173
+externalPort = 3001
 
 [[ports]]
 localPort = 5000

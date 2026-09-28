@@ -13,6 +13,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { flushPendingNavigation } from "@/lib/early-links";
 import { AuthProvider } from "@/components/auth-provider";
+import { CatalogProvider } from "@/components/catalog-provider";
 import { SiteChrome } from "@/components/site-chrome";
 
 /**
@@ -35,6 +36,14 @@ const BOOT_SCRIPT = `
     var host = document.querySelector(".ag-boot-skeleton");
     if (host) host.setAttribute("data-show", "false");
   }
+  function pulseBar() {
+    var bar = document.querySelector(".ag-boot-bar");
+    if (!bar) return;
+    bar.style.opacity = "1";
+    bar.style.animation = "none";
+    void bar.offsetWidth;
+    bar.style.animation = "ag-progress 0.62s ease-out forwards";
+  }
   // O esqueleto de arranque sai quando a rota de destino chegou mesmo: ou já há
 // o esqueleto React dentro do <main>, ou a barra de endereço mudou para o
 // destino E o conteúdo antigo desapareceu. Um temporizador só como último
@@ -46,7 +55,7 @@ const BOOT_SCRIPT = `
     watchTimer = setInterval(function () {
       var el = document.querySelector("main");
       var changed = (el ? el.innerText : "") !== before;
-      var reactSkeleton = !!document.querySelector("main .ag-shimmer");
+      var reactSkeleton = !!document.querySelector(".ag-route-overlay .ag-shimmer");
       var arrived = location.pathname === targetPath && changed;
       if (reactSkeleton || arrived || Date.now() - started > 12000) {
         clearInterval(watchTimer);
@@ -60,6 +69,10 @@ const BOOT_SCRIPT = `
     if (isReady()) return;
     if (e.defaultPrevented || e.button !== 0) return;
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    // Feedback imediato para QUALQUER clique (botão ou link) enquanto a app
+    // ainda hidrata: sem isto um clique nos primeiros milissegundos não dava
+    // sinal nenhum e parecia que a interface estava travada.
+    pulseBar();
     var t = e.target;
     if (!t || !t.closest) return;
     var a = t.closest("a[href]");
@@ -81,17 +94,6 @@ const BOOT_SCRIPT = `
     pending = url.pathname + url.search + url.hash;
     window.__agPendingNav = pending;
 
-    // Feedback imediato: barra + esqueleto da página pedida, já antes de a
-    // app hidratar. Sem isto, um clique nos primeiros 500 ms só mostrava a
-    // barra e o utilizador continuava a ver a tela antiga até o bundle
-    // arrancar (e depois ainda recarregava).
-    var bar = document.querySelector(".ag-boot-bar");
-    if (bar) {
-      bar.style.opacity = "1";
-      bar.style.animation = "none";
-      void bar.offsetWidth;
-      bar.style.animation = "ag-progress 0.62s ease-out forwards";
-    }
     if (url.pathname !== location.pathname) {
       var mainEl = document.querySelector("main");
       var before = mainEl ? mainEl.innerText : "";
@@ -294,11 +296,13 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <AuthProvider>
-        <SiteChrome>
-          <Outlet />
-        </SiteChrome>
-      </AuthProvider>
+      <CatalogProvider>
+        <AuthProvider>
+          <SiteChrome>
+            <Outlet />
+          </SiteChrome>
+        </AuthProvider>
+      </CatalogProvider>
     </QueryClientProvider>
   );
 }

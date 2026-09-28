@@ -44,6 +44,8 @@ export type ProfileRow = {
   full_name: string | null;
   avatar_url: string | null;
   phone: string | null;
+  email?: string | null;
+  last_seen?: string | null;
   created_at: string;
 };
 

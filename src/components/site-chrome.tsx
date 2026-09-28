@@ -12,12 +12,16 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { AuthScreen } from "@/components/auth-screen";
+import { WhatsAppIcon } from "@/components/brand-icons";
 import { ChromeContext, type AuthMode } from "@/components/chrome-context";
+import { Checkout } from "@/components/checkout";
+import { GroupChat } from "@/components/group-chat";
 import { ProfileModal } from "@/components/profile-modal";
 import { RouteSkeleton } from "@/components/route-skeleton";
 import { SupportChat } from "@/components/support-chat";
 import { usePageTransition } from "@/hooks/use-page-transition";
 import { whatsappLink } from "@/lib/catalog";
+import type { CheckoutItem } from "@/lib/checkout";
 import { supabase } from "@/lib/supabase";
 
 const NAV_ITEMS = [
@@ -33,7 +37,7 @@ function Brand() {
   return (
     <span className="flex min-w-0 items-center gap-2.5">
       <img
-        src="/alphagamer-logo.png"
+        src="/alphagamer-logo-light.png"
         alt=""
         aria-hidden="true"
         className="size-10 shrink-0 object-contain"
@@ -84,6 +88,9 @@ export function SiteChrome({ children }: { children: ReactNode }) {
   const { user, profile } = useAuth();
   const [chatOpen, setChatOpen] = useState(false);
   const [chatSeed, setChatSeed] = useState("");
+  const [groupOpen, setGroupOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutItem, setCheckoutItem] = useState<CheckoutItem | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>("signin");
   const [profileOpen, setProfileOpen] = useState(false);
@@ -93,8 +100,23 @@ export function SiteChrome({ children }: { children: ReactNode }) {
   // utilizador poder introduzir o código.
   const [authHold, setAuthHold] = useState(false);
   const pendingAction = useRef<(() => void) | null>(null);
+  const headerRef = useRef<HTMLElement>(null);
   const location = useLocation();
-  const { bar, skeleton, runId } = usePageTransition();
+  const { bar, skeleton, skeletonPath, runId } = usePageTransition();
+
+  // Expõe a altura real do cabeçalho (muda entre mobile e desktop) para que o
+  // esqueleto de arranque e o da troca de ecrã comecem mesmo por baixo dele,
+  // sem ficarem escondidos atrás da barra fixa.
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const update = () =>
+      document.documentElement.style.setProperty("--ag-header-h", `${el.offsetHeight}px`);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const startAuth = (mode: AuthMode = "signin") => {
     pendingAction.current = null;
@@ -118,6 +140,15 @@ export function SiteChrome({ children }: { children: ReactNode }) {
       setChatSeed(message ?? "");
       setChatOpen(true);
     });
+
+  // O grupo é aberto a qualquer visitante: é o canal público da comunidade.
+  const openGroupChat = () => setGroupOpen(true);
+
+  // Checkout de convidado — não exige sessão, o pagamento é sempre por telemóvel.
+  const openCheckout = (item: CheckoutItem) => {
+    setCheckoutItem(item);
+    setCheckoutOpen(true);
+  };
 
   useEffect(() => {
     if (!user || !authOpen || authHold) return;
@@ -157,8 +188,29 @@ export function SiteChrome({ children }: { children: ReactNode }) {
     profile?.full_name ?? (user?.user_metadata?.["full_name"] as string | undefined) ?? "";
   const avatarUrl = profile?.avatar_url ?? null;
 
+  const chromeValue = {
+    openChat,
+    openGroupChat,
+    openCheckout,
+    startAuth,
+    requireAuth,
+    setBuyBar,
+  };
+
+  // A administração é uma aplicação própria: dispensa o cabeçalho, o rodapé e os
+  // flutuantes da loja para o painel ocupar a largura toda.
+  if (location.pathname === "/admin" || location.pathname.startsWith("/admin/")) {
+    return (
+      <ChromeContext.Provider value={chromeValue}>
+        <div className="min-h-screen bg-background font-body text-foreground antialiased">
+          <main>{children}</main>
+        </div>
+      </ChromeContext.Provider>
+    );
+  }
+
   return (
-    <ChromeContext.Provider value={{ openChat, startAuth, requireAuth, setBuyBar }}>
+    <ChromeContext.Provider value={chromeValue}>
       <div className="min-h-screen bg-background font-body text-foreground antialiased">
         <div
           aria-hidden="true"
@@ -173,7 +225,10 @@ export function SiteChrome({ children }: { children: ReactNode }) {
           />
         </div>
 
-        <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur">
+        <header
+          ref={headerRef}
+          className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur"
+        >
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <div className="flex h-16 items-center gap-3">
               <Link to="/" aria-label="Voltar ao início" onClick={goHome}>
@@ -201,16 +256,17 @@ export function SiteChrome({ children }: { children: ReactNode }) {
                 })}
               </nav>
               <div className="ml-auto flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={openGroupChat}
+                  aria-label="Abrir o grupo no WhatsApp"
+                  title="Grupo AlphaGamer"
+                  className="grid size-9 place-items-center rounded-md bg-[#25D366]/12 text-[#128C7E] transition-colors hover:bg-[#25D366]/22 hover:text-[#075E54]"
+                >
+                  <WhatsAppIcon size={19} />
+                </button>
                 {user ? (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => openChat()}
-                      aria-label="Abrir chat"
-                      className="grid size-9 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
-                    >
-                      <MessageCircle size={18} aria-hidden="true" />
-                    </button>
                     <AvatarButton
                       name={name}
                       avatarUrl={avatarUrl}
@@ -254,7 +310,24 @@ export function SiteChrome({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main>{skeleton ? <RouteSkeleton pathname={location.pathname} /> : children}</main>
+        {/*
+          O conteúdo nunca é trocado por um esqueleto: o esqueleto é uma camada
+          fixa e opaca por cima. Trocar o <main> de baixo fazia o rodapé saltar
+          em cada navegação — era o "tremor" no ecrã. <main> mantém-se sempre
+          montado, por isso o layout não se mexe.
+
+          O `min-h` garante que, em páginas curtas, o rodapé começa exactamente
+          por baixo da dobra. Sem isto o topo dele ficava 48-119 px dentro do
+          ecrã e, como cada rota tem uma altura diferente, saltava para cima e
+          para baixo a cada troca — o único movimento que o browser ainda
+          contava como layout shift.
+        */}
+        <main className="min-h-[calc(100svh-var(--ag-header-h,4rem))]">{children}</main>
+        {skeleton && (
+          <div aria-hidden="true" className="ag-route-overlay">
+            <RouteSkeleton pathname={skeletonPath} />
+          </div>
+        )}
 
         <footer className="border-t border-border bg-surface/40">
           <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
@@ -379,17 +452,36 @@ export function SiteChrome({ children }: { children: ReactNode }) {
           </div>
         </footer>
 
-        <button
-          onClick={() => openChat()}
-          className={`fixed right-4 z-40 inline-flex items-center gap-2.5 rounded-full bg-black px-4 py-3 text-sm font-semibold text-white shadow-lg transition-[transform,bottom] hover:-translate-y-0.5 ${
-            buyBar ? "bottom-28 sm:bottom-24" : "bottom-5"
+        {/*
+          Sobe com transform (e não com `bottom`) quando a barra de compra
+          aparece: mexer `bottom` obriga a repintar o layout do elemento fixo e
+          o browser contava aquele movimento como layout shift a cada troca de
+          ecrã — mais um "tremor" gratuito.
+        */}
+        <div
+          className={`fixed bottom-5 right-4 z-40 transition-transform duration-300 ease-out ${
+            buyBar ? "translate-y-[-5.75rem] sm:translate-y-[-4.75rem]" : "translate-y-0"
           }`}
         >
-          <MessageCircle size={17} />
-          <span className="hidden sm:inline">Falar no chat</span>
-        </button>
+          <button
+            onClick={() => openChat()}
+            className="inline-flex items-center gap-2.5 rounded-full bg-black px-4 py-3 text-sm font-semibold text-white shadow-lg transition-transform hover:-translate-y-0.5"
+          >
+            <MessageCircle size={17} />
+            <span className="hidden sm:inline">Falar no chat</span>
+          </button>
+        </div>
 
         <SupportChat seed={chatSeed} open={chatOpen} onOpenChange={setChatOpen} />
+        <GroupChat open={groupOpen} onOpenChange={setGroupOpen} />
+        <Checkout
+          open={checkoutOpen}
+          item={checkoutItem}
+          onOpenChange={(next) => {
+            setCheckoutOpen(next);
+            if (!next) setCheckoutItem(null);
+          }}
+        />
         <AuthScreen
           mode={authMode}
           open={authOpen}

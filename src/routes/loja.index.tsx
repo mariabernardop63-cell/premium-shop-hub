@@ -2,7 +2,8 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ProductPhoto } from "@/components/product-photo";
-import { searchPhones, type PhoneCondition } from "@/lib/catalog";
+import { useCatalog } from "@/components/catalog-provider";
+import { phoneCardImage, searchPhoneList, type PhoneCondition } from "@/lib/catalog";
 
 export const Route = createFileRoute("/loja/")({
   head: () => ({
@@ -24,6 +25,7 @@ const PAGE_SIZE = 10;
 function StorePage() {
   const { cond } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
+  const { phones } = useCatalog();
   const condition: PhoneCondition = cond === "2mao" ? "2mao" : "tudo";
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -32,7 +34,7 @@ function StorePage() {
     setPage(0);
   }, [query, condition]);
 
-  const results = searchPhones(query, condition);
+  const results = searchPhoneList(phones, query, condition);
   const totalPages = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
   const current = Math.min(page, totalPages - 1);
   const items = results.slice(current * PAGE_SIZE, current * PAGE_SIZE + PAGE_SIZE);
@@ -104,7 +106,10 @@ function StorePage() {
               className="group flex flex-col overflow-hidden rounded-xl border border-border bg-surface transition-colors hover:border-primary/60"
             >
               <div className="relative aspect-[4/3] bg-surface-2">
-                <ProductPhoto src={phone.image} alt={`${phone.name}, telemóvel à venda`} />
+                <ProductPhoto
+                  src={phoneCardImage(phone)}
+                  alt={`${phone.name}, telemóvel à venda`}
+                />
                 {phone.condition === "2mao" && (
                   <span className="absolute right-2 top-2 rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-black">
                     2ª mão

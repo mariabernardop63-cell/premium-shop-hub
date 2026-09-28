@@ -3,7 +3,14 @@ import { ChevronDown, ChevronRight, MessageCircle, RotateCcw } from "lucide-reac
 import { useState } from "react";
 import { OptionModal, type ModalOption } from "@/components/option-modal";
 import { useChrome } from "@/components/chrome-context";
-import { filterAccounts, games, type Account, type AccountFilters } from "@/lib/catalog";
+import { useCatalog } from "@/components/catalog-provider";
+import {
+  accountCardImage,
+  filterAccountList,
+  games,
+  type Account,
+  type AccountFilters,
+} from "@/lib/catalog";
 
 export const Route = createFileRoute("/acc/")({
   head: () => ({
@@ -68,9 +75,10 @@ const EMPTY_FILTERS: AccountFilters = { game: "tudo", level: "tudo", year: "tudo
 
 function AccountsPage() {
   const { openChat } = useChrome();
+  const { accounts } = useCatalog();
   const [filters, setFilters] = useState<AccountFilters>(EMPTY_FILTERS);
   const [activeFilter, setActiveFilter] = useState<keyof AccountFilters | null>(null);
-  const results = filterAccounts(filters);
+  const results = filterAccountList(accounts, filters);
   const isFiltered = Object.values(filters).some((value) => value !== "tudo");
   const gameLabel = (id: string) => games.find((game) => game.id === id)?.name ?? id;
   const labelFor = (group: { key: keyof AccountFilters; options: ModalOption[] }) =>
@@ -86,7 +94,7 @@ function AccountsPage() {
               Contas prontas a jogar
             </h1>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
             <span className="font-mono text-xs text-muted-foreground">
               {results.length === 1 ? "1 conta disponível" : `${results.length} contas disponíveis`}
             </span>
@@ -95,7 +103,7 @@ function AccountsPage() {
               onClick={() =>
                 openChat("Olá AlphaGamer! Quero vender a minha conta e preciso de uma avaliação.")
               }
-              className="inline-flex items-center gap-2 rounded-md bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+              className="ml-auto inline-flex items-center gap-2 rounded-md bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
             >
               <MessageCircle size={15} aria-hidden="true" /> Vender conta
             </button>
@@ -202,7 +210,7 @@ function AccountRow({
       <div className="flex flex-col gap-4 p-3 sm:flex-row sm:items-center sm:p-4">
         <div className="relative aspect-[16/9] w-full shrink-0 overflow-hidden rounded-lg bg-surface-2 sm:aspect-[4/3] sm:w-40 lg:w-48">
           <img
-            src={account.image}
+            src={accountCardImage(account)}
             alt={`${account.name}, conta ${account.gameLabel} à venda`}
             loading="lazy"
             className="absolute inset-0 size-full object-cover"

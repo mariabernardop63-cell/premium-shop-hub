@@ -3,7 +3,8 @@ import { ArrowRight, Coins, Gem, Gift } from "lucide-react";
 import { FeaturedAccounts } from "@/components/featured-accounts";
 import { ProductPhoto } from "@/components/product-photo";
 import { useChrome } from "@/components/chrome-context";
-import { games, packages, phones } from "@/lib/catalog";
+import { useCatalog } from "@/components/catalog-provider";
+import { games, packages, phoneCardImage } from "@/lib/catalog";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -53,7 +54,8 @@ function Storefront() {
 }
 
 function HomeContent() {
-  const { openChat } = useChrome();
+  const { openChat, openCheckout } = useChrome();
+  const { phones } = useCatalog();
 
   const scrollTo = (id: string) =>
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
@@ -164,7 +166,19 @@ function HomeContent() {
                 <div className="mt-5 flex items-end justify-between gap-3">
                   <p className="font-display text-2xl font-bold">{product.price}</p>
                   <button
-                    onClick={() => openChat()}
+                    onClick={() =>
+                      openCheckout({
+                        kind: "recharge",
+                        id: product.id,
+                        name: product.name,
+                        price: product.price,
+                        subtitle:
+                          games.find((game) => game.id === product.game)?.name ?? product.detail,
+                        detail: product.detail,
+                        gameId: product.game,
+                        group: product.group,
+                      })
+                    }
                     className="rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
                   >
                     Comprar
@@ -238,7 +252,7 @@ function HomeContent() {
           </div>
 
           <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4">
-            {phones.map((phone) => (
+            {phones.slice(0, 4).map((phone) => (
               <Link
                 key={phone.id}
                 to="/loja/$productId"
@@ -246,7 +260,10 @@ function HomeContent() {
                 className="group flex w-[64%] shrink-0 snap-start flex-col overflow-hidden rounded-lg border border-border bg-surface transition-colors hover:border-primary/60 sm:w-auto"
               >
                 <div className="relative aspect-[4/3] bg-surface-2">
-                  <ProductPhoto src={phone.image} alt={`${phone.name}, telemóvel à venda`} />
+                  <ProductPhoto
+                    src={phoneCardImage(phone)}
+                    alt={`${phone.name}, telemóvel à venda`}
+                  />
                   {phone.condition === "2mao" && (
                     <span className="absolute right-2 top-2 rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-black">
                       2ª mão
