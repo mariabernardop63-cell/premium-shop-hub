@@ -16,6 +16,38 @@ import { useChrome } from "@/components/chrome-context";
 import { PHONE_DIGITS, isPhoneComplete, normalizePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
+const ORDER_BADGE: Record<string, { label: string; className: string }> = {
+  pendente: {
+    label: "Pendente",
+    className: "border-amber-400/40 bg-amber-400/10 text-amber-600",
+  },
+  pago: {
+    label: "Concluído",
+    className: "border-emerald-400/40 bg-emerald-400/10 text-emerald-600",
+  },
+  enviado: {
+    label: "Enviado",
+    className: "border-sky-400/40 bg-sky-400/10 text-sky-600",
+  },
+};
+
+function OrderBadge({ status }: { status: string | null }) {
+  const entry = ORDER_BADGE[status ?? ""] ?? {
+    label: status || "—",
+    className: "border-border bg-background text-muted-foreground",
+  };
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-full border px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide",
+        entry.className,
+      )}
+    >
+      {entry.label}
+    </span>
+  );
+}
+
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "AG";
@@ -279,8 +311,9 @@ export function ProfileModal({
                     >
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium">{order.title}</p>
-                        <p className="font-mono text-[11px] text-muted-foreground">
-                          {new Date(order.created_at).toLocaleDateString("pt-PT")} · {order.status}
+                        <p className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+                          {new Date(order.created_at).toLocaleDateString("pt-PT")}
+                          <OrderBadge status={order.status} />
                         </p>
                       </div>
                       <span className="shrink-0 font-display text-sm font-semibold">

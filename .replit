@@ -40,6 +40,10 @@ localPort = 3000
 externalPort = 3002
 
 [[ports]]
+localPort = 3100
+externalPort = 3003
+
+[[ports]]
 localPort = 4173
 externalPort = 3001
 
@@ -55,3 +59,8 @@ exposeLocalhost = true
 [[ports]]
 localPort = 8080
 externalPort = 80
+
+[userenv]
+
+[userenv.shared]
+TOKEN_HARBOR_API_KEY = "thk_live_FcWOkThs8XE7uHgW8BkzC3KPkJdUlVqGcPwEvPxJr3w3S34kwjmqaS53a-LdW2pT"

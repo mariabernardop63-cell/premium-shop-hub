@@ -1,17 +1,19 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowLeft, CheckCheck, Paperclip, Send, Smile, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Bot, CheckCheck, Paperclip, Send, ShieldCheck, Smile, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAuth } from "@/components/auth-provider";
+import { askSupportAI } from "@/lib/ai";
+import {
+  ensureSupportSession,
+  fetchSupportMessages,
+  sendSupportMessage,
+  sessionIdFor,
+  subscribeLive,
+  type SupportMessageRow,
+  type SupportSessionRow,
+} from "@/lib/chat";
+import { useSteadyFlag } from "@/lib/use-steady-flag";
 import { cn } from "@/lib/utils";
-
-type Message = {
-  id: number;
-  from: "agent" | "user";
-  text: string;
-  time: string;
-  status?: "sent" | "read";
-};
-
-type Reply = { match?: string[]; text: string };
 
 const QUICK_REPLIES = [
   "Quero comprar diamantes",
@@ -20,34 +22,19 @@ const QUICK_REPLIES = [
   "Gift cards",
 ];
 
-const GREETING = "Olá! Aqui é a equipa AlphaGamer 👋\nComo podemos ajudar hoje?";
+const GREETING =
+  "Olá! Aqui é a equipa AlphaGamer 👋\nComo podemos ajudar hoje? Escreve e a equipa ou o assistente respondem aqui mesmo.";
 
-const AUTO_REPLIES: Reply[] = [
-  {
-    match: ["diamantes", "recarga", "free fire", "ff"],
-    text: "Certo! As recargas de Free Fire são entregues em poucos minutos. Diz-me o pack e a tua região que eu verifico a disponibilidade.",
-  },
-  {
-    match: ["pedido", "encomenda", "estado"],
-    text: "Passa-me o número do pedido (ex.: AG-1024) que eu vejo o estado agora mesmo.",
-  },
-  {
-    match: ["vender", "conta", "venda"],
-    text: "Para vender a tua conta precisamos do nickname, nível e prints. Com isso faço a avaliação e procuro comprador.",
-  },
-  {
-    match: ["gift", "card", "robux", "steam"],
-    text: "Temos gift cards de Roblox e Steam. Qual pretendes e de que valor?",
-  },
-  {
-    match: ["telemóvel", "telemovel", "oppo", "samsung", "loja"],
-    text: "Os telemóveis estão em stock na loja — levantamento em Maputo ou entrega ao domicílio. Qual deles te interessa?",
-  },
-];
+const stamp = (iso: string) => {
+  const time = new Date(iso);
+  if (Number.isNaN(time.getTime())) return "";
+  return time.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" });
+};
 
-const FALLBACK_REPLY = "Recebido! Um agente responde em breve — normalmente em menos de 5 minutos.";
-
-const stamp = () => new Date().toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" });
+const SENDER_LABEL: Record<string, string> = {
+  ai: "Assistente IA",
+  admin: "Suporte de admin",
+};
 
 export function SupportChat({
   open,
@@ -58,20 +45,46 @@ export function SupportChat({
   onOpenChange: (open: boolean) => void;
   seed?: string;
 }) {
-  const [messages, setMessages] = useState<Message[]>([
-    { id: 0, from: "agent", text: GREETING, time: stamp(), status: "read" },
-  ]);
+  const { user, profile } = useAuth();
+  const [session, setSession] = useState<SupportSessionRow | null>(null);
+  const [messages, setMessages] = useState<SupportMessageRow[] | null>(null);
+  const [fails, setFails] = useState(0);
   const [draft, setDraft] = useState("");
-  const [typing, setTyping] = useState(false);
-  const [dayLabel] = useState(() =>
-    new Date().toLocaleDateString("pt-PT", { day: "2-digit", month: "long", year: "numeric" }),
-  );
-  const nextId = useRef(1);
+  const [typingCount, setTypingCount] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const replyTimer = useRef<number | undefined>(undefined);
-  const sendRef = useRef<(text: string) => void>(() => undefined);
   const lastSeed = useRef("");
+  const sendRef = useRef<(text: string) => void>(() => undefined);
+
+  const typing = typingCount > 0;
+  const showSetup = useSteadyFlag(fails >= 2, 1200);
+
+  const load = useCallback(async (sessionId: string) => {
+    const rows = await fetchSupportMessages(sessionId);
+    if (rows === null) {
+      setFails((value) => value + 1);
+      return null;
+    }
+    setFails(0);
+    setMessages((previous) => {
+      const pending = (previous ?? []).filter((row) => row.id.startsWith("local-"));
+      if (pending.length === 0) return rows;
+      const kept = pending.filter(
+        (row) =>
+          !rows.some(
+            (other) =>
+              other.sender === row.sender &&
+              other.body === row.body &&
+              Math.abs(new Date(other.created_at).getTime() - new Date(row.created_at).getTime()) <
+                60000,
+          ),
+      );
+      return [...rows, ...kept];
+    });
+    return rows;
+  }, []);
 
   useEffect(() => {
     const list = listRef.current;
@@ -80,42 +93,151 @@ export function SupportChat({
 
   useEffect(() => {
     if (open) window.setTimeout(() => inputRef.current?.focus(), 60);
-    return () => window.clearTimeout(replyTimer.current);
   }, [open]);
 
-  const answer = (text: string) => {
-    const lower = text.toLowerCase();
-    const reply =
-      AUTO_REPLIES.find((entry) => entry.match?.some((word) => lower.includes(word)))?.text ??
-      FALLBACK_REPLY;
-    replyTimer.current = window.setTimeout(() => {
-      setTyping(false);
-      setMessages((prev) => [
-        ...prev,
-        { id: nextId.current++, from: "agent", text: reply, time: stamp(), status: "read" },
-      ]);
-    }, 1500);
-  };
+  const userId = user?.id ?? null;
+  const userName =
+    profile?.full_name ?? (user?.user_metadata?.["full_name"] as string | undefined) ?? "Visitante";
+  const userEmail = profile?.email ?? user?.email ?? null;
+  const userAvatar = profile?.avatar_url ?? null;
 
-  const send = (text: string) => {
-    const value = text.trim();
-    if (!value) return;
-    setMessages((prev) => [
-      ...prev,
-      { id: nextId.current++, from: "user", text: value, time: stamp(), status: "sent" },
+  const bootstrap = useCallback(async () => {
+    setNotice(null);
+    setFails(0);
+    const sessionId = sessionIdFor(userId ? { id: userId } : null);
+    const [ensured, rows] = await Promise.all([
+      ensureSupportSession({
+        id: sessionId,
+        userId,
+        userName,
+        userEmail,
+        userAvatar,
+      }),
+      fetchSupportMessages(sessionId),
     ]);
+    if (rows !== null) setMessages(rows);
+    if (!ensured) {
+      setSession(null);
+      if (rows === null) setFails((value) => value + 1);
+      return;
+    }
+    setSession(ensured.session);
+    if (ensured.created) {
+      const greeting: SupportMessageRow = {
+        id: `local-${Date.now()}-greeting`,
+        session_id: ensured.session.id,
+        sender: "ai",
+        body: GREETING,
+        created_at: new Date().toISOString(),
+      };
+      setMessages((previous) => [...(previous ?? []), greeting]);
+      void sendSupportMessage(ensured.session.id, "ai", GREETING).then(() => undefined);
+    }
+    if (rows === null) setFails((value) => value + 1);
+  }, [userId, userName, userEmail, userAvatar]);
+
+  useEffect(() => {
+    if (!open) return;
+    void bootstrap();
+  }, [open, bootstrap]);
+
+  useEffect(() => {
+    if (!open || fails === 0) return;
+    const timer = window.setTimeout(() => {
+      if (session) void load(session.id);
+      else void bootstrap();
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [open, fails, session, load, bootstrap]);
+
+  useEffect(() => {
+    if (!open || !session) return;
+    const sessionId = session.id;
+    const stop = subscribeLive(["support_messages"], () => {
+      void load(sessionId);
+    });
+    const poll = window.setInterval(() => {
+      if (!document.hidden) void load(sessionId);
+    }, 10000);
+    return () => {
+      stop();
+      window.clearInterval(poll);
+    };
+  }, [open, session, load]);
+
+  const send = async (text: string) => {
+    const value = text.trim();
+    if (!value || busy) return;
+    if (!session) {
+      setNotice("O chat ainda não está ligado à base de dados.");
+      return;
+    }
     setDraft("");
-    setTyping(true);
-    answer(value);
+    setNotice(null);
+
+    const optimistic: SupportMessageRow = {
+      id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      session_id: session.id,
+      sender: "user",
+      body: value,
+      created_at: new Date().toISOString(),
+    };
+    const history = [...(messages ?? []), optimistic].slice(-20).map((row) => ({
+      role: row.sender === "user" ? ("user" as const) : ("assistant" as const),
+      content: row.body,
+    }));
+
+    setMessages((prev) => [...(prev ?? []), optimistic]);
+    setBusy(true);
+
+    if (session.ai_enabled) {
+      setTypingCount((count) => count + 1);
+      void askSupportAI({ data: { messages: history } })
+        .then(async (ai) => {
+          if (ai.ok && ai.reply) {
+            const reply: SupportMessageRow = {
+              id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+              session_id: session.id,
+              sender: "ai",
+              body: ai.reply,
+              created_at: new Date().toISOString(),
+            };
+            setMessages((prev) => [...(prev ?? []), reply]);
+            await sendSupportMessage(session.id, "ai", ai.reply);
+          } else {
+            setNotice(ai.error ?? "O assistente não está disponível de momento.");
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => setTypingCount((count) => Math.max(0, count - 1)));
+    }
+
+    const saved = await sendSupportMessage(session.id, "user", value);
+    setBusy(false);
+    if (!saved.ok) {
+      setMessages((prev) => (prev ?? []).filter((row) => row.id !== optimistic.id));
+      setNotice(saved.error ?? "Não foi possível enviar a mensagem.");
+    }
   };
 
-  sendRef.current = send;
+  sendRef.current = (text: string) => {
+    void send(text);
+  };
 
   useEffect(() => {
     if (!open || !seed || lastSeed.current === seed) return;
     lastSeed.current = seed;
-    sendRef.current(seed);
+    const timer = window.setTimeout(() => sendRef.current(seed), 400);
+    return () => window.clearTimeout(timer);
   }, [open, seed]);
+
+  const dayLabel = new Date().toLocaleDateString("pt-PT", {
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  });
+
+  const showList = messages !== null && !showSetup;
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -151,7 +273,13 @@ export function SupportChat({
                 Suporte AlphaGamer
               </DialogPrimitive.Title>
               <p className="truncate text-[12px] text-primary-foreground/85">
-                {typing ? "a escrever…" : "online agora"}
+                {typing
+                  ? "a escrever…"
+                  : showSetup
+                    ? "chat indisponível"
+                    : session?.ai_enabled
+                      ? "assistente e equipa online"
+                      : "equipa online"}
               </p>
             </div>
             <button
@@ -185,36 +313,77 @@ export function SupportChat({
                 </span>
               </div>
 
-              {messages.map((message) => (
-                <div
-                  key={message.id}
-                  className={cn("flex", message.from === "user" ? "justify-end" : "justify-start")}
-                >
-                  <div
-                    className={cn(
-                      "max-w-[85%] px-3 py-2 text-sm leading-snug shadow-sm",
-                      message.from === "agent"
-                        ? "rounded-2xl rounded-tl-md bg-[#1a2230] text-foreground"
-                        : "rounded-2xl rounded-tr-md bg-primary text-primary-foreground",
-                    )}
+              {messages === null && !showSetup && (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  A carregar a conversa…
+                </p>
+              )}
+
+              {showSetup && (
+                <div className="mx-auto max-w-[34ch] rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3.5 text-center">
+                  <p className="text-sm font-medium">Chat por configurar</p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    Corre o <span className="font-mono">schema.sql</span> no SQL Editor do Supabase
+                    para a conversa passar a ficar guardada e visível na equipa.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void bootstrap()}
+                    className="mt-2.5 rounded-full border border-amber-400/40 px-3 py-1.5 text-xs font-medium text-amber-400 transition-colors hover:bg-amber-400/15"
                   >
-                    <span className="whitespace-pre-wrap break-words">{message.text}</span>
-                    <span
-                      className={cn(
-                        "mt-0.5 flex items-center justify-end gap-1 text-[10px] leading-none",
-                        message.from === "user"
-                          ? "text-primary-foreground/75"
-                          : "text-muted-foreground",
-                      )}
-                    >
-                      {message.time}
-                      {message.from === "user" && (
-                        <CheckCheck size={13} className="text-primary-foreground/80" />
-                      )}
-                    </span>
-                  </div>
+                    Tentar novamente
+                  </button>
                 </div>
-              ))}
+              )}
+
+              {showList &&
+                messages.map((message) => {
+                  const mine = message.sender === "user";
+                  const badge = SENDER_LABEL[message.sender];
+                  return (
+                    <div
+                      key={message.id}
+                      className={cn("flex", mine ? "justify-end" : "justify-start")}
+                    >
+                      <div
+                        className={cn(
+                          "max-w-[85%] px-3 py-2 text-sm leading-snug shadow-sm",
+                          mine
+                            ? "rounded-2xl rounded-tr-md bg-primary text-primary-foreground"
+                            : "rounded-2xl rounded-tl-md bg-[#1a2230] text-foreground",
+                        )}
+                      >
+                        {!mine && badge && (
+                          <span
+                            className={cn(
+                              "mb-1 inline-flex items-center gap-1 rounded-sm px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide",
+                              message.sender === "admin"
+                                ? "bg-accent/20 text-accent"
+                                : "bg-primary/20 text-primary",
+                            )}
+                          >
+                            {message.sender === "admin" ? (
+                              <ShieldCheck size={10} />
+                            ) : (
+                              <Bot size={10} />
+                            )}
+                            {badge}
+                          </span>
+                        )}
+                        <span className="whitespace-pre-wrap break-words">{message.body}</span>
+                        <span
+                          className={cn(
+                            "mt-0.5 flex items-center justify-end gap-1 text-[10px] leading-none",
+                            mine ? "text-primary-foreground/75" : "text-muted-foreground",
+                          )}
+                        >
+                          {stamp(message.created_at)}
+                          {mine && <CheckCheck size={13} className="text-primary-foreground/80" />}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
 
               {typing && (
                 <div className="flex justify-start">
@@ -229,65 +398,75 @@ export function SupportChat({
                   </div>
                 </div>
               )}
+
+              {notice && (
+                <p className="pt-2 text-center text-[11px] leading-relaxed text-amber-400">
+                  {notice}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="shrink-0 bg-[#0b0e13] px-3 pt-2 sm:px-4">
-            <div className="flex gap-2 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {QUICK_REPLIES.map((reply) => (
-                <button
-                  key={reply}
-                  type="button"
-                  onClick={() => send(reply)}
-                  className="shrink-0 rounded-full border border-primary/35 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20"
-                >
-                  {reply}
-                </button>
-              ))}
+          {!showSetup && (
+            <div className="shrink-0 bg-[#0b0e13] px-3 pt-2 sm:px-4">
+              <div className="flex gap-2 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {QUICK_REPLIES.map((reply) => (
+                  <button
+                    key={reply}
+                    type="button"
+                    onClick={() => void send(reply)}
+                    className="shrink-0 rounded-full border border-primary/35 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20"
+                  >
+                    {reply}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              send(draft);
-            }}
-            className="flex shrink-0 items-end gap-2 bg-[#0b0e13] px-3 pb-3 pt-1 sm:px-4"
-            style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
-          >
-            <div className="flex min-h-11 flex-1 items-center gap-1 rounded-full bg-[#1a2230] pl-3 pr-1.5">
-              <input
-                ref={inputRef}
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                aria-label="Mensagem"
-                placeholder="Mensagem"
-                className="min-w-0 flex-1 bg-transparent py-2.5 text-sm outline-none placeholder:text-muted-foreground"
-              />
-              <button
-                type="button"
-                aria-label="Anexar"
-                className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <Paperclip size={17} />
-              </button>
-              <button
-                type="button"
-                aria-label="Emojis"
-                className="hidden size-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:text-foreground sm:grid"
-              >
-                <Smile size={18} />
-              </button>
-            </div>
-            <button
-              type="submit"
-              disabled={!draft.trim()}
-              aria-label="Enviar mensagem"
-              className="grid size-11 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-45"
+          {!showSetup && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void send(draft);
+              }}
+              className="flex shrink-0 items-end gap-2 bg-[#0b0e13] px-3 pb-3 pt-1 sm:px-4"
+              style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
             >
-              <Send size={18} />
-            </button>
-          </form>
+              <div className="flex min-h-11 flex-1 items-center gap-1 rounded-full bg-[#1a2230] pl-3 pr-1.5">
+                <input
+                  ref={inputRef}
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  aria-label="Mensagem"
+                  placeholder="Mensagem"
+                  className="min-w-0 flex-1 bg-transparent py-2.5 text-sm outline-none placeholder:text-muted-foreground"
+                />
+                <button
+                  type="button"
+                  aria-label="Anexar"
+                  className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <Paperclip size={17} />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Emojis"
+                  className="hidden size-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:text-foreground sm:grid"
+                >
+                  <Smile size={18} />
+                </button>
+              </div>
+              <button
+                type="submit"
+                disabled={!draft.trim() || busy}
+                aria-label="Enviar mensagem"
+                className="grid size-11 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-45"
+              >
+                <Send size={18} />
+              </button>
+            </form>
+          )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

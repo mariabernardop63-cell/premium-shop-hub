@@ -1,6 +1,7 @@
 import type { Session, User } from "@supabase/supabase-js";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { subscribeLive } from "@/lib/chat";
 import { touchPresence } from "@/lib/db";
 import { authErrorMessage, supabase } from "@/lib/supabase";
 import type { OrderRow, ProfileRow } from "@/lib/supabase";
@@ -100,6 +101,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadAccount]);
 
   const userId = user?.id ?? null;
+
+  const loadOrders = useCallback(async (id: string) => {
+    const { data, error } = await supabase
+      .from("orders")
+      .select("*")
+      .eq("user_id", id)
+      .order("created_at", { ascending: false })
+      .limit(20);
+    if (error === null) setOrders((data as OrderRow[]) ?? []);
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    const reload = () => {
+      void loadOrders(userId);
+    };
+    reload();
+    const stop = subscribeLive(["orders"], reload);
+    const poll = window.setInterval(() => {
+      if (!document.hidden) reload();
+    }, 15000);
+    return () => {
+      stop();
+      window.clearInterval(poll);
+    };
+  }, [userId, loadOrders]);
 
   useEffect(() => {
     if (!userId) return;

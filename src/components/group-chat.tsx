@@ -1,7 +1,22 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowLeft, CheckCheck, Eye, Info, Paperclip, Send, Smile, Users, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  CheckCheck,
+  Eye,
+  Info,
+  Loader2,
+  Lock,
+  Paperclip,
+  Send,
+  Smile,
+  Users,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { fetchProfiles, isOnline, type ProfileAccount } from "@/lib/db";
+import { fetchChatMessages, sendChatMessage, subscribeLive, type ChatMessageRow } from "@/lib/chat";
+import { useSteadyFlag } from "@/lib/use-steady-flag";
 import { cn } from "@/lib/utils";
 
 type Role = "admin" | "suporte" | "vendas" | "membro";
@@ -22,136 +37,55 @@ const ROLE_LABEL: Record<Role, string> = {
   membro: "Membro",
 };
 
-const MEMBERS: Member[] = [
-  {
-    id: "yina",
-    name: "Yina João",
-    role: "admin",
-    color: "#f6b73c",
-    avatar: "https://i.pravatar.cc/160?img=47",
-    online: true,
-  },
-  {
-    id: "rafa",
-    name: "Rafa Mucavele",
-    role: "suporte",
-    color: "#7bd0ff",
-    avatar: "https://i.pravatar.cc/160?img=12",
-    online: true,
-  },
-  {
-    id: "nelia",
-    name: "Nélia Cossa",
-    role: "vendas",
-    color: "#ff8f6b",
-    avatar: "https://i.pravatar.cc/160?img=45",
-    online: false,
-  },
-  {
-    id: "carlos",
-    name: "Carlos Zandamela",
-    role: "membro",
-    color: "#a8e05f",
-    avatar: "https://i.pravatar.cc/160?img=13",
-    online: true,
-  },
-  {
-    id: "fátima",
-    name: "Fátima Sitoe",
-    role: "membro",
-    color: "#c9a7ff",
-    avatar: "https://i.pravatar.cc/160?img=32",
-    online: false,
-  },
+const KNOWN_ROLES: Role[] = ["admin", "suporte", "vendas", "membro"];
+
+const COLORS = [
+  "#f6b73c",
+  "#7bd0ff",
+  "#ff8f6b",
+  "#a8e05f",
+  "#c9a7ff",
+  "#25D366",
+  "#ffb3c1",
+  "#ffd479",
 ];
 
-const memberById = (id: string) => MEMBERS.find((m) => m.id === id);
-
-type GroupMessage = {
-  id: number;
-  author: string; // "me" para as mensagens do próprio utilizador
-  text: string;
-  time: string;
-  day: string;
-  system?: boolean;
+const colorFor = (id: string): string => {
+  let hash = 0;
+  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return COLORS[hash % COLORS.length] ?? "#7bd0ff";
 };
 
-const DAY_YESTERDAY = "Ontem";
-const DAY_TODAY = "Hoje";
-
-const stamp = () => new Date().toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" });
-
-const SEED: GroupMessage[] = [
-  {
-    id: 1,
-    author: "yina",
-    day: DAY_YESTERDAY,
-    time: "18:04",
-    text: "Boa malta 👋 Este é o grupo oficial da AlphaGamer. Aqui ficam os lançamentos, promoções e o estado das encomendas.",
-    system: false,
-  },
-  {
-    id: 2,
-    author: "yina",
-    day: DAY_YESTERDAY,
-    time: "18:05",
-    text: "Regra simples: nada de pedir passwords. Ninguém da equipa pede a tua password, nunca.",
-  },
-  { id: 3, author: "carlos", day: DAY_YESTERDAY, time: "18:22", text: "Bom join 🙌" },
-  {
-    id: 4,
-    author: "nelia",
-    day: DAY_YESTERDAY,
-    time: "19:40",
-    text: "Stock novo de Oppo R11s chegou hoje. Quem quiser ver os detalhes é só passar pela loja.",
-  },
-  {
-    id: 5,
-    author: "rafa",
-    day: DAY_TODAY,
-    time: "09:12",
-    text: "Bom dia! As recargas de Free Fire estão a ser processadas em menos de 10 minutos. Se demorar mais, mandem o UID por aqui que eu verifico.",
-  },
-  {
-    id: 6,
-    author: "fátima",
-    day: DAY_TODAY,
-    time: "09:31",
-    text: "Levei 530 diamantes agora, chegou em 3 minutos. Top 🔥",
-  },
-  {
-    id: 7,
-    author: "carlos",
-    day: DAY_TODAY,
-    time: "10:02",
-    text: "Pergunta: a entrega para Nampula é grátis mesmo?",
-  },
-  {
-    id: 8,
-    author: "yina",
-    day: DAY_TODAY,
-    time: "10:04",
-    text: "Sim! Cidade e distrito de Nampula têm frete grátis. Para as resto do país são 300 MT, entregamos em 2 a 3 dias úteis.",
-  },
-];
-
-const REPLIES: { author: string; text: string }[] = [
-  { author: "rafa", text: "Boa! Se precisares de algo passa no privado que eu trato disso agora." },
-  {
-    author: "yina",
-    text: "Anotado. Qualquer coisa com um pedido é só mandar o código de referência aqui que eu vejo.",
-  },
-  { author: "nelia", text: "Temos promoção esta semana em dois pacotes — digo-te já qual é." },
-  { author: "carlos", text: "Fixe, obrigado pela resposta 👍" },
-  { author: "fátima", text: "Eu também tive problema uma vez e resolveram em minutos." },
-  { author: "rafa", text: "Confirmado do meu lado. Vou acompanhar até ficar resolvido." },
-];
+const roleOf = (value: string | null | undefined): Role =>
+  KNOWN_ROLES.includes(value as Role) ? (value as Role) : "membro";
 
 function initialsOf(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   const value = `${parts[0]?.[0] ?? ""}${parts[1]?.[0] ?? ""}`.toUpperCase();
   return value || "AG";
 }
+
+const dayOf = (iso: string): string => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const today = new Date();
+  const yesterday = new Date(Date.now() - 86400000);
+  const same = (a: Date, b: Date) =>
+    a.getDate() === b.getDate() &&
+    a.getMonth() === b.getMonth() &&
+    a.getFullYear() === b.getFullYear();
+  if (same(date, today)) return "Hoje";
+  if (same(date, yesterday)) return "Ontem";
+  return date.toLocaleDateString("pt-PT", { day: "2-digit", month: "long", year: "numeric" });
+};
+
+const DAY_TODAY = "Hoje";
+
+const stampOf = (iso: string) => {
+  const time = new Date(iso);
+  if (Number.isNaN(time.getTime())) return "";
+  return time.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" });
+};
 
 function ChatAvatar({
   src,
@@ -204,69 +138,170 @@ export function GroupChat({
   const { user, profile } = useAuth();
   const displayName =
     profile?.full_name ?? (user?.user_metadata?.["full_name"] as string | undefined) ?? "Tu";
+
+  const [rows, setRows] = useState<ChatMessageRow[] | null>(null);
+  const [people, setPeople] = useState<ProfileAccount[] | null>(null);
+  const [fails, setFails] = useState(0);
+  const [pendingIds, setPendingIds] = useState<string[]>([]);
+  const [draft, setDraft] = useState("");
+  const [showMembers, setShowMembers] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const peopleRef = useRef<ProfileAccount[] | null>(null);
+
+  const showSetup = useSteadyFlag(fails >= 2, 1200);
+
+  const load = useCallback(async (withPeople = false) => {
+    const [messages, profiles] = await Promise.all([
+      fetchChatMessages(),
+      withPeople || !peopleRef.current ? fetchProfiles() : Promise.resolve(null),
+    ]);
+    if (messages === null) {
+      setFails((value) => value + 1);
+      return null;
+    }
+    setFails(0);
+    setRows((previous) => {
+      const pending = (previous ?? []).filter((row) => row.id.startsWith("local-"));
+      if (pending.length === 0) return messages;
+      const kept = pending.filter(
+        (row) =>
+          !messages.some(
+            (other) =>
+              other.author_id === row.author_id &&
+              other.body === row.body &&
+              Math.abs(new Date(other.created_at).getTime() - new Date(row.created_at).getTime()) <
+                60000,
+          ),
+      );
+      return [...messages, ...kept];
+    });
+    if (profiles) {
+      peopleRef.current = profiles;
+      setPeople(profiles);
+    }
+    return messages;
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    setFails(0);
+    void load(true);
+    const stop = subscribeLive(["chat_messages", "profiles"], () => {
+      void load();
+    });
+    const poll = window.setInterval(() => {
+      if (!document.hidden) void load();
+    }, 10000);
+    const focus = window.setTimeout(() => inputRef.current?.focus(), 80);
+    return () => {
+      stop();
+      window.clearInterval(poll);
+      window.clearTimeout(focus);
+    };
+  }, [open, load]);
+
+  useEffect(() => {
+    if (!open || fails === 0) return;
+    const timer = window.setTimeout(() => void load(), 3000);
+    return () => window.clearTimeout(timer);
+  }, [open, fails, load]);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [rows, open]);
+
   const me: Member = useMemo(
     () => ({
-      id: "me",
+      id: user?.id ?? "me",
       name: displayName,
       role: "membro",
       color: "#25D366",
       avatar: profile?.avatar_url ?? "",
       online: true,
     }),
-    [displayName, profile?.avatar_url],
+    [user?.id, displayName, profile?.avatar_url],
   );
 
-  const [messages, setMessages] = useState<GroupMessage[]>(SEED);
-  const [draft, setDraft] = useState("");
-  const [typing, setTyping] = useState<string | null>(null);
-  const [showMembers, setShowMembers] = useState(false);
-  const nextId = useRef(SEED.length + 1);
-  const listRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const replyTimer = useRef<number | undefined>(undefined);
-  const replyIndex = useRef(0);
+  const members: Member[] = useMemo(() => {
+    if (!people) return [];
+    return people.map((entry) => ({
+      id: entry.id,
+      name: entry.full_name || entry.email || "Membro",
+      role: "membro" as Role,
+      color: colorFor(entry.id),
+      avatar: entry.avatar_url ?? "",
+      online: isOnline(entry.last_seen),
+    }));
+  }, [people]);
 
-  useEffect(() => {
-    const list = listRef.current;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [messages, typing]);
+  const visibleMembers = useMemo(
+    () => (user?.id ? members.filter((entry) => entry.id !== user.id) : members),
+    [members, user?.id],
+  );
 
-  useEffect(() => {
-    if (!open) return;
-    const t = window.setTimeout(() => inputRef.current?.focus(), 80);
-    return () => {
-      window.clearTimeout(t);
-      window.clearTimeout(replyTimer.current);
+  const onlineCount = visibleMembers.filter((entry) => entry.online).length + (user ? 1 : 0);
+  const memberCount = visibleMembers.length + (user ? 1 : 0);
+
+  const memberOf = (row: ChatMessageRow): Member => {
+    if (row.author_id && row.author_id === user?.id) return me;
+    const found = members.find((entry) => entry.id === row.author_id);
+    if (found) return found;
+    return {
+      id: row.author_id ?? row.id,
+      name: row.author_name || "Membro",
+      role: roleOf(row.author_role),
+      color: colorFor(row.author_id ?? row.id),
+      avatar: row.author_avatar ?? "",
+      online: false,
     };
-  }, [open]);
-
-  const send = (text: string) => {
-    const value = text.trim();
-    if (!value) return;
-    const day = DAY_TODAY;
-    setMessages((prev) => [
-      ...prev,
-      { id: nextId.current++, author: "me", text: value, time: stamp(), day },
-    ]);
-    setDraft("");
-
-    const reply = REPLIES[replyIndex.current % REPLIES.length] ?? REPLIES[0]!;
-    replyIndex.current += 1;
-    window.clearTimeout(replyTimer.current);
-    replyTimer.current = window.setTimeout(() => setTyping(reply.author), 700);
-    replyTimer.current = window.setTimeout(() => {
-      setTyping(null);
-      setMessages((prev) => [
-        ...prev,
-        { id: nextId.current++, author: reply.author, text: reply.text, time: stamp(), day },
-      ]);
-    }, 2300);
   };
 
-  const authorOf = (m: GroupMessage): Member =>
-    m.author === "me" ? me : (memberById(m.author) ?? MEMBERS[0]!);
+  const send = async (text: string) => {
+    const value = text.trim();
+    if (!value || busy) return;
+    if (!user) {
+      setNotice("Inicia sessão para participares no grupo.");
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    setDraft("");
 
-  const onlineCount = MEMBERS.filter((m) => m.online).length + 1;
+    const tempId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const optimistic: ChatMessageRow = {
+      id: tempId,
+      author_id: user.id,
+      author_name: displayName,
+      author_role: "membro",
+      author_avatar: profile?.avatar_url ?? null,
+      body: value,
+      created_at: new Date().toISOString(),
+    };
+    setRows((previous) => [...(previous ?? []), optimistic]);
+    setPendingIds((previous) => [...previous, tempId]);
+
+    const result = await sendChatMessage({
+      authorId: user.id,
+      authorName: displayName,
+      authorRole: "membro",
+      authorAvatar: profile?.avatar_url ?? null,
+      body: value,
+    });
+
+    setPendingIds((previous) => previous.filter((id) => id !== tempId));
+    setBusy(false);
+
+    if (!result.ok) {
+      setRows((previous) => (previous ?? []).filter((row) => row.id !== tempId));
+      setNotice(result.error ?? "Não foi possível enviar a mensagem.");
+      return;
+    }
+    void load();
+  };
 
   const membersPanel = (
     <div className="flex h-full flex-col">
@@ -281,7 +316,7 @@ export function GroupChat({
           AlphaGamer Comunidade
         </p>
         <p className="mt-1 text-xs text-[#8696a0]">
-          {MEMBERS.length + 1 + 122} membros · {onlineCount} online
+          {memberCount} {memberCount === 1 ? "membro" : "membros"} · {onlineCount} online
         </p>
         <p className="mx-auto mt-3 max-w-[24ch] text-xs leading-relaxed text-[#8696a0]">
           Canal oficial de novidades, promoções e estado das encomendas.
@@ -290,7 +325,7 @@ export function GroupChat({
 
       <div className="flex items-center justify-between px-5 pb-2 pt-4">
         <p className="font-mono text-[10px] uppercase tracking-widest text-[#8696a0]">
-          Membros ({MEMBERS.length + 1})
+          Membros ({memberCount})
         </p>
         <span className="rounded-full bg-[#25D366]/15 px-2 py-0.5 text-[10px] font-semibold text-[#25D366]">
           {onlineCount} online
@@ -298,10 +333,15 @@ export function GroupChat({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-4">
-        <MemberRow member={me} isYou />
-        {MEMBERS.map((member) => (
+        {user && <MemberRow member={me} isYou />}
+        {visibleMembers.map((member) => (
           <MemberRow key={member.id} member={member} />
         ))}
+        {visibleMembers.length === 0 && !user && (
+          <p className="px-4 py-6 text-center text-xs text-[#8696a0]">
+            Ainda não há outros membros registados.
+          </p>
+        )}
       </div>
     </div>
   );
@@ -322,7 +362,6 @@ export function GroupChat({
             AlphaGamer Comunidade — chat em grupo
           </DialogPrimitive.Title>
 
-          {/* Cabeçalho */}
           <header className="flex shrink-0 items-center gap-3 border-b border-white/5 bg-[#202c33] px-3 py-2.5 sm:rounded-t-2xl">
             <button
               type="button"
@@ -355,9 +394,7 @@ export function GroupChat({
                 </span>
               </p>
               <p className="truncate text-[12px] text-[#8696a0]">
-                {typing && memberById(typing)
-                  ? `${memberById(typing)!.name} a escrever…`
-                  : `${MEMBERS.length + 1 + 122} membros · ${onlineCount} online`}
+                {memberCount} {memberCount === 1 ? "membro" : "membros"} · {onlineCount} online
               </p>
             </div>
 
@@ -380,7 +417,6 @@ export function GroupChat({
           </header>
 
           <div className="flex min-h-0 flex-1">
-            {/* Conversa */}
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               <div
                 ref={listRef}
@@ -396,49 +432,65 @@ export function GroupChat({
                 <div className="flex min-h-full flex-col justify-end gap-0.5">
                   <div className="flex justify-center pb-3 pt-1">
                     <span className="rounded-md bg-[#18222d] px-2.5 py-1 text-[11px] font-medium text-[#8696a0] shadow-sm">
-                      As mensagens mais antigas estão protegidas
+                      Grupo oficial · mensagens em tempo real
                     </span>
                   </div>
 
-                  {messages.map((message, index) => {
-                    if (message.system) {
-                      return (
-                        <div key={message.id} className="flex justify-center py-1.5">
-                          <span className="rounded-md bg-[#18222d] px-2.5 py-1 text-[11px] text-[#8696a0]">
-                            {message.text}
-                          </span>
-                        </div>
-                      );
-                    }
+                  {rows === null && !showSetup && (
+                    <p className="py-6 text-center text-sm text-[#8696a0]">A carregar…</p>
+                  )}
 
-                    const mine = message.author === "me";
-                    const author = authorOf(message);
-                    const prev = messages[index - 1];
-                    const next = messages[index + 1];
-                    const startsRun =
-                      !prev || prev.author !== message.author || prev.day !== message.day;
-                    const endsRun =
-                      !next || next.author !== message.author || next.day !== message.day;
-                    const showDay = !prev || prev.day !== message.day;
+                  {showSetup && (
+                    <div className="mx-auto mt-6 max-w-[38ch] rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3.5 text-center">
+                      <p className="text-sm font-medium text-white">Grupo por configurar</p>
+                      <p className="mt-1 text-xs leading-relaxed text-[#8696a0]">
+                        Corre o <span className="font-mono">schema.sql</span> no SQL Editor do
+                        Supabase para as mensagens passarem a ser reais e sincronizadas.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void load(true)}
+                        className="mt-2.5 rounded-full border border-amber-400/40 px-3 py-1.5 text-xs font-medium text-amber-400 transition-colors hover:bg-amber-400/15"
+                      >
+                        Tentar novamente
+                      </button>
+                    </div>
+                  )}
+
+                  {rows !== null && rows.length === 0 && !showSetup && (
+                    <div className="mx-auto mt-6 max-w-[30ch] text-center">
+                      <p className="text-sm text-[#8696a0]">
+                        Ainda não há mensagens. Diz olá à comunidade 👋
+                      </p>
+                    </div>
+                  )}
+
+                  {rows?.map((row, index) => {
+                    const mine = !!row.author_id && row.author_id === user?.id;
+                    const pending = mine && pendingIds.includes(row.id);
+                    const author = memberOf(row);
+                    const day = dayOf(row.created_at);
+                    const prev = rows[index - 1];
+                    const next = rows[index + 1];
+                    const prevDay = prev ? dayOf(prev.created_at) : null;
+                    const prevAuthor = prev?.author_id ?? null;
+                    const nextAuthor = next?.author_id ?? null;
+                    const startsRun = !prev || prevAuthor !== row.author_id || prevDay !== day;
+                    const endsRun = !next || nextAuthor !== row.author_id;
+                    const showDay = prevDay !== day;
 
                     return (
-                      <div key={message.id}>
+                      <div key={row.id}>
                         {showDay && (
                           <div className="flex justify-center py-3">
                             <span className="rounded-md bg-[#18222d] px-2.5 py-1 text-[11px] font-medium text-[#8696a0] shadow-sm">
-                              {message.day === DAY_TODAY
-                                ? `Hoje · ${new Date().toLocaleDateString("pt-PT", {
+                              {day === DAY_TODAY
+                                ? `Hoje · ${new Date(row.created_at).toLocaleDateString("pt-PT", {
                                     day: "2-digit",
                                     month: "long",
                                     year: "numeric",
                                   })}`
-                                : `${DAY_YESTERDAY} · ${new Date(
-                                    Date.now() - 86400000,
-                                  ).toLocaleDateString("pt-PT", {
-                                    day: "2-digit",
-                                    month: "long",
-                                    year: "numeric",
-                                  })}`}
+                                : day}
                             </span>
                           </div>
                         )}
@@ -478,95 +530,92 @@ export function GroupChat({
                                   : "rounded-lg rounded-tl-sm bg-[#202c33] text-[#e9edef]",
                               )}
                             >
-                              <span className="whitespace-pre-wrap break-words">
-                                {message.text}
-                              </span>
+                              <span className="whitespace-pre-wrap break-words">{row.body}</span>
                               <span className="ml-2 inline-flex translate-y-1 items-center gap-1 float-right text-[10px] leading-none text-white/55">
-                                {message.time}
-                                {mine && <CheckCheck size={13} className="text-[#53bdeb]" />}
+                                {stampOf(row.created_at)}
+                                {mine && (
+                                  <CheckCheck
+                                    size={13}
+                                    className={pending ? "text-white/45" : "text-[#53bdeb]"}
+                                  />
+                                )}
                               </span>
                             </div>
+
+                            {pending && (
+                              <span className="mt-1 flex items-center justify-end gap-1.5 pr-1 text-[10px] leading-none text-[#8696a0]">
+                                <Loader2 size={11} className="animate-spin" />a enviar…
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
                     );
                   })}
 
-                  {typing && memberById(typing) && (
-                    <div className="flex items-end gap-2 pt-1">
-                      <span className="w-8 shrink-0 self-end">
-                        <ChatAvatar
-                          src={memberById(typing)!.avatar}
-                          name={memberById(typing)!.name}
-                          size={32}
-                        />
-                      </span>
-                      <div className="rounded-lg rounded-tl-sm bg-[#202c33] px-4 py-3 shadow-sm">
-                        <span className="flex items-center gap-1.5">
-                          {[0, 150, 300].map((delay) => (
-                            <span
-                              key={delay}
-                              className="size-1.5 animate-bounce rounded-full bg-[#8696a0]"
-                              style={{ animationDelay: `${delay}ms`, animationDuration: "1s" }}
-                            />
-                          ))}
-                        </span>
-                      </div>
-                    </div>
+                  {notice && (
+                    <p className="pt-2 text-center text-[11px] text-amber-400">{notice}</p>
                   )}
                 </div>
               </div>
 
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  send(draft);
-                }}
-                className="flex shrink-0 items-end gap-2 border-t border-white/5 bg-[#202c33] px-3 py-2.5 sm:px-4"
-                style={{ paddingBottom: "max(0.625rem, env(safe-area-inset-bottom))" }}
-              >
-                <div className="flex min-h-11 flex-1 items-center gap-1 rounded-full bg-[#2a3942] pl-4 pr-2">
-                  <input
-                    ref={inputRef}
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                    aria-label="Mensagem para o grupo"
-                    placeholder="Mensagem para o grupo"
-                    className="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-[#e9edef] outline-none placeholder:text-[#8696a0]"
-                  />
-                  <button
-                    type="button"
-                    aria-label="Anexar"
-                    className="grid size-8 shrink-0 place-items-center rounded-full text-[#8696a0] transition-colors hover:text-[#e9edef]"
-                  >
-                    <Paperclip size={17} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Emojis"
-                    className="hidden size-8 shrink-0 place-items-center rounded-full text-[#8696a0] transition-colors hover:text-[#e9edef] sm:grid"
-                  >
-                    <Smile size={18} />
-                  </button>
-                </div>
-                <button
-                  type="submit"
-                  disabled={!draft.trim()}
-                  aria-label="Enviar mensagem"
-                  className="grid size-11 shrink-0 place-items-center rounded-full bg-[#25D366] text-[#0b141a] transition-transform hover:scale-105 disabled:pointer-events-none disabled:opacity-45"
+              {user ? (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void send(draft);
+                  }}
+                  className="flex shrink-0 items-end gap-2 border-t border-white/5 bg-[#202c33] px-3 py-2.5 sm:px-4"
+                  style={{ paddingBottom: "max(0.625rem, env(safe-area-inset-bottom))" }}
                 >
-                  <Send size={18} />
-                </button>
-              </form>
+                  <div className="flex min-h-11 flex-1 items-center gap-1 rounded-full bg-[#2a3942] pl-4 pr-2">
+                    <input
+                      ref={inputRef}
+                      value={draft}
+                      onChange={(event) => setDraft(event.target.value)}
+                      aria-label="Mensagem para o grupo"
+                      placeholder="Mensagem para o grupo"
+                      className="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-[#e9edef] outline-none placeholder:text-[#8696a0]"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Anexar"
+                      className="grid size-8 shrink-0 place-items-center rounded-full text-[#8696a0] transition-colors hover:text-[#e9edef]"
+                    >
+                      <Paperclip size={17} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Emojis"
+                      className="hidden size-8 shrink-0 place-items-center rounded-full text-[#8696a0] transition-colors hover:text-[#e9edef] sm:grid"
+                    >
+                      <Smile size={18} />
+                    </button>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={!draft.trim() || busy}
+                    aria-label="Enviar mensagem"
+                    className="grid size-11 shrink-0 place-items-center rounded-full bg-[#25D366] text-[#0b141a] transition-transform hover:scale-105 disabled:pointer-events-none disabled:opacity-45"
+                  >
+                    <Send size={18} />
+                  </button>
+                </form>
+              ) : (
+                <div className="flex shrink-0 items-center gap-3 border-t border-white/5 bg-[#202c33] px-4 py-3.5 sm:px-5">
+                  <Lock size={15} className="shrink-0 text-[#8696a0]" aria-hidden="true" />
+                  <p className="flex-1 text-xs leading-relaxed text-[#8696a0]">
+                    Inicia sessão para enviarem mensagens ao grupo.
+                  </p>
+                </div>
+              )}
             </div>
 
-            {/* Painel de membros (desktop) */}
             <aside className="hidden w-80 shrink-0 border-l border-white/5 bg-[#111b21] lg:block">
               {membersPanel}
             </aside>
           </div>
 
-          {/* Painel de membros (mobile, folha por cima) */}
           {showMembers && (
             <div className="absolute inset-0 z-20 bg-[#111b21] lg:hidden">
               <div className="flex h-full flex-col">

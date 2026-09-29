@@ -246,6 +246,98 @@ create trigger notes_touch_updated_at
   before update on public.notes
   for each row execute function public.touch_updated_at();
 
+create table if not exists public.chat_messages (
+  id uuid primary key default gen_random_uuid(),
+  author_id uuid,
+  author_name text not null default 'Membro',
+  author_role text not null default 'membro',
+  author_avatar text,
+  body text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.chat_messages enable row level security;
+
+drop policy if exists "chat_messages_all" on public.chat_messages;
+create policy "chat_messages_all"
+  on public.chat_messages for all
+  using (true)
+  with check (true);
+
+drop trigger if exists chat_messages_touch_updated_at on public.chat_messages;
+create trigger chat_messages_touch_updated_at
+  before update on public.chat_messages
+  for each row execute function public.touch_updated_at();
+
+create index if not exists chat_messages_created_idx on public.chat_messages (created_at desc);
+
+alter table public.chat_messages replica identity full;
+
+create table if not exists public.support_sessions (
+  id text primary key,
+  user_id uuid,
+  user_name text not null default 'Visitante',
+  user_email text,
+  user_avatar text,
+  subject text not null default 'Suporte geral',
+  ai_enabled boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.support_sessions enable row level security;
+
+drop policy if exists "support_sessions_all" on public.support_sessions;
+create policy "support_sessions_all"
+  on public.support_sessions for all
+  using (true)
+  with check (true);
+
+drop trigger if exists support_sessions_touch_updated_at on public.support_sessions;
+create trigger support_sessions_touch_updated_at
+  before update on public.support_sessions
+  for each row execute function public.touch_updated_at();
+
+create index if not exists support_sessions_updated_idx on public.support_sessions (updated_at desc);
+
+create table if not exists public.support_messages (
+  id uuid primary key default gen_random_uuid(),
+  session_id text not null references public.support_sessions (id) on delete cascade,
+  sender text not null default 'user',
+  body text not null default '',
+  created_at timestamptz not null default now()
+);
+
+alter table public.support_messages enable row level security;
+
+drop policy if exists "support_messages_all" on public.support_messages;
+create policy "support_messages_all"
+  on public.support_messages for all
+  using (true)
+  with check (true);
+
+create index if not exists support_messages_session_idx on public.support_messages (session_id, created_at);
+
+alter table public.support_messages replica identity full;
+
+create or replace function public.touch_support_session()
+returns trigger
+language plpgsql
+as $$
+begin
+  update public.support_sessions
+  set updated_at = now()
+  where id = new.session_id;
+  return new;
+end;
+$$;
+
+drop trigger if exists support_messages_touch_session on public.support_messages;
+create trigger support_messages_touch_session
+  after insert on public.support_messages
+  for each row execute function public.touch_support_session();
+
 insert into storage.buckets (id, name, public)
 values ('avatars', 'avatars', true)
 on conflict (id) do nothing;
@@ -295,3 +387,27 @@ values
   ('acc-3333', 'ACC 3333', 'free-fire', 'Free Fire', 58, 2024, 'Brasil', 'Sem prime', '950 MT', 'pronta a jogar', 'conta Free Fire · pronta a jogar', 'Conta Free Fire recente, criada em 2024, com personagens desbloqueados e progresso acelerado. Boa entrada para quem procura uma conta jovem e estável.',
    array['Personagens e emotes desbloqueados','Conta jovem, sem histórico de baniu','Apoio na recuperação incluído'], '/acc-3.jpg', '/acc-3.jpg', array['/acc-3.jpg'], true, 3)
 on conflict (id) do nothing;
+
+do $$
+declare
+  table_name text;
+begin
+  foreach table_name in array array[
+    'public.profiles',
+    'public.orders',
+    'public.products',
+    'public.accounts',
+    'public.notes',
+    'public.chat_messages',
+    'public.support_sessions',
+    'public.support_messages'
+  ]
+  loop
+    begin
+      execute format('alter publication supabase_realtime add table %s', table_name);
+    exception
+      when duplicate_object then null;
+      when undefined_object then null;
+    end;
+  end loop;
+end $$;

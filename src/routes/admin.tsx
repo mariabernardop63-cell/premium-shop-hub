@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   Activity,
   BarChart3,
+  Bot,
   Boxes,
   Check,
   ChevronRight,
@@ -11,19 +12,24 @@ import {
   Globe,
   ImagePlus,
   LayoutDashboard,
+  Loader2,
   Lock,
   LogOut,
   Menu,
+  MessageSquare,
   Package,
   Pencil,
   Plus,
   Search,
+  Send,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
   Star,
   StickyNote,
   Trash2,
   TrendingUp,
+  Upload,
   User,
   Users,
   Wallet,
@@ -42,8 +48,10 @@ import { WhatsAppIcon } from "@/components/brand-icons";
 import { useCatalog } from "@/components/catalog-provider";
 import { accounts as catalogAccounts, phones as catalogPhones } from "@/lib/catalog";
 import {
+  fetchAccounts,
   fetchNotes,
   fetchOrders,
+  fetchProducts,
   fetchProfiles,
   isOnline,
   removeAccount,
@@ -59,7 +67,19 @@ import {
   type ProductRow,
   type ProfileAccount,
 } from "@/lib/db";
+import {
+  createSupportSession,
+  fetchSupportMessages,
+  fetchSupportSessions,
+  sendSupportMessage,
+  setSupportAi,
+  subscribeLive,
+  type SupportMessageRow,
+  type SupportSessionRow,
+} from "@/lib/chat";
 import { formatMT, parseMT } from "@/lib/format";
+import { uploadCatalogImage } from "@/lib/media";
+import { useSteadyFlag } from "@/lib/use-steady-flag";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/admin")({
@@ -93,6 +113,9 @@ type AdminData = {
   profiles: ProfileAccount[] | null;
   orders: AdminOrder[] | null;
   notes: NoteRow[] | null;
+  products: ProductRow[] | null;
+  accounts: AccountRow[] | null;
+  sessions: SupportSessionRow[] | null;
   loading: boolean;
   missing: string[];
   refresh: () => void;
@@ -175,7 +198,10 @@ const TABLE_LABEL: Record<string, string> = {
   products: "produtos",
   accounts: "contas ACC",
   notes: "notas",
+  support: "mensagens de suporte",
 };
+
+const SCHEMA_HINT_DELAY = 11000;
 
 function MissingTables({ missing }: { missing: string[] }) {
   if (missing.length === 0) return null;
@@ -311,7 +337,7 @@ function AdminGate({ onUnlock }: { onUnlock: () => void }) {
 
 /* ------------------------------------------------------------------ shell */
 
-type Tab = "dashboard" | "users" | "orders" | "products" | "accounts" | "notes";
+type Tab = "dashboard" | "users" | "orders" | "products" | "accounts" | "notes" | "messages";
 
 const TABS: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -319,8 +345,20 @@ const TABS: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "orders", label: "Compras", icon: ShoppingBag },
   { id: "products", label: "Produtos", icon: Package },
   { id: "accounts", label: "ACC · Contas", icon: Boxes },
+  { id: "messages", label: "Mensagens", icon: MessageSquare },
   { id: "notes", label: "Notas", icon: StickyNote },
 ];
+
+const LIVE_TABLES = [
+  "profiles",
+  "orders",
+  "products",
+  "accounts",
+  "notes",
+  "support_sessions",
+  "support_messages",
+  "chat_messages",
+] as const;
 
 function AdminApp() {
   const catalog = useCatalog();
@@ -328,26 +366,51 @@ function AdminApp() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [tick, setTick] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [state, setState] = useState<Pick<AdminData, "profiles" | "orders" | "notes">>({
+  const [state, setState] = useState<{
+    profiles: ProfileAccount[] | null;
+    orders: AdminOrder[] | null;
+    notes: NoteRow[] | null;
+    products: ProductRow[] | null;
+    accounts: AccountRow[] | null;
+    sessions: SupportSessionRow[] | null;
+  }>({
     profiles: null,
     orders: null,
     notes: null,
+    products: null,
+    accounts: null,
+    sessions: null,
   });
 
   useEffect(() => {
     let alive = true;
-    setLoading(true);
-    Promise.all([fetchProfiles(), fetchOrders(), fetchNotes()]).then(
-      ([profiles, orders, notes]) => {
-        if (!alive) return;
-        setState({ profiles, orders, notes });
-        setLoading(false);
-      },
-    );
+    Promise.all([
+      fetchProfiles(),
+      fetchOrders(),
+      fetchNotes(),
+      fetchProducts(),
+      fetchAccounts(),
+      fetchSupportSessions(),
+    ]).then(([profiles, orders, notes, products, accounts, sessions]) => {
+      if (!alive) return;
+      setState({ profiles, orders, notes, products, accounts, sessions });
+      setLoading(false);
+    });
     return () => {
       alive = false;
     };
   }, [tick]);
+
+  useEffect(() => {
+    const stop = subscribeLive([...LIVE_TABLES], () => setTick((value) => value + 1));
+    const poll = window.setInterval(() => {
+      if (!document.hidden) setTick((value) => value + 1);
+    }, 10000);
+    return () => {
+      stop();
+      window.clearInterval(poll);
+    };
+  }, []);
 
   const refresh = useCallback(() => setTick((value) => value + 1), []);
 
@@ -355,11 +418,14 @@ function AdminApp() {
     () => ({
       ...state,
       loading: loading || !catalog.ready,
-      missing: [
-        ...(["profiles", "orders", "notes"] as const).filter((key) => state[key] === null),
-        ...(catalog.productsSource === "local" ? ["products"] : []),
-        ...(catalog.accountsSource === "local" ? ["accounts"] : []),
-      ],
+      missing: loading
+        ? []
+        : [
+            ...(["profiles", "orders", "notes"] as const).filter((key) => state[key] === null),
+            ...(state.products === null ? ["products"] : []),
+            ...(state.accounts === null ? ["accounts"] : []),
+            ...(state.sessions === null ? ["support"] : []),
+          ],
       refresh: () => {
         refresh();
         catalog.refetch();
@@ -367,6 +433,8 @@ function AdminApp() {
     }),
     [state, loading, catalog, refresh],
   );
+
+  const showMissing = useSteadyFlag(value.missing.length > 0, SCHEMA_HINT_DELAY);
 
   const go = (next: Tab) => {
     setTab(next);
@@ -492,6 +560,10 @@ function AdminApp() {
 
               <WhatsAppBadge />
 
+              <span className="hidden items-center gap-1.5 rounded-full border border-[#0f9d58]/35 bg-[#0f9d58]/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-[#0f9d58] sm:inline-flex">
+                <span className="size-1.5 animate-pulse rounded-full bg-[#0f9d58]" /> tempo real
+              </span>
+
               <button
                 type="button"
                 onClick={refresh}
@@ -503,12 +575,13 @@ function AdminApp() {
           </header>
 
           <main className="px-4 py-6 sm:px-6 sm:py-8">
-            <MissingTables missing={value.missing} />
+            <MissingTables missing={showMissing ? value.missing : []} />
             {tab === "dashboard" && <Dashboard />}
             {tab === "users" && <UsersPanel />}
             {tab === "orders" && <OrdersPanel />}
             {tab === "products" && <ProductsPanel />}
             {tab === "accounts" && <AccountsPanel />}
+            {tab === "messages" && <MessagesPanel />}
             {tab === "notes" && <NotesPanel />}
           </main>
         </div>
@@ -712,7 +785,9 @@ function Dashboard() {
         {views.length === 0 ? (
           <p className="px-4 py-10 text-center text-sm text-muted-foreground sm:px-5">
             {orders === null
-              ? "Sem ligação à tabela de compras — corre o schema.sql para começar."
+              ? loading
+                ? "A carregar pedidos…"
+                : "Sem ligação à tabela de compras — corre o schema.sql para começar."
               : "Ainda não há pedidos registados."}
           </p>
         ) : (
@@ -876,7 +951,9 @@ function UsersPanel() {
                       className="px-4 py-10 text-center text-sm text-muted-foreground sm:px-5"
                     >
                       {profiles === null
-                        ? "Sem ligação à tabela de perfis — corre o schema.sql para começar."
+                        ? loading
+                          ? "A carregar utilizadores…"
+                          : "Sem ligação à tabela de perfis — corre o schema.sql para começar."
                         : rows.length === 0
                           ? "Ainda não há utilizadores registados."
                           : `Sem resultados para “${query}”.`}
@@ -1185,7 +1262,7 @@ function OrderDetail({ order, onClose }: { order: OrderView; onClose: () => void
 }
 
 function OrdersPanel() {
-  const { orders } = useAdminData();
+  const { orders, loading } = useAdminData();
   const [filter, setFilter] = useState<"tudo" | OrderKind>("tudo");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -1261,7 +1338,9 @@ function OrdersPanel() {
         {rows.length === 0 ? (
           <p className="px-4 py-12 text-center text-sm text-muted-foreground sm:px-5">
             {orders === null
-              ? "Sem ligação à tabela de compras — corre o schema.sql para começar."
+              ? loading
+                ? "A carregar pedidos…"
+                : "Sem ligação à tabela de compras — corre o schema.sql para começar."
               : term
                 ? `Nenhum pedido corresponde a “${query.trim()}”.`
                 : "Ainda não há pedidos registados."}
@@ -1373,7 +1452,8 @@ const productToRow = (draft: EditableProduct, position: number): ProductRow => (
 });
 
 function ProductsPanel() {
-  const { productRows, productsSource, refetch } = useCatalog();
+  const { products, refresh } = useAdminData();
+  const productsSource = products === null ? "local" : "db";
   const [items, setItems] = useState<EditableProduct[]>(() => catalogPhones.map(productFromPhone));
   const [origin, setOrigin] = useState<"nacional" | "internacional">("nacional");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -1381,8 +1461,8 @@ function ProductsPanel() {
   const [dbError, setDbError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (productRows) setItems(productRows.map(productFromRow));
-  }, [productRows]);
+    if (products) setItems(products.map(productFromRow));
+  }, [products]);
 
   const visible = items.filter((item) => item.origin === origin);
   const selected = items.find((item) => item.id === selectedId) ?? null;
@@ -1415,7 +1495,7 @@ function ProductsPanel() {
       const exists = prev.some((item) => item.id === draft.id);
       return exists ? prev.map((item) => (item.id === draft.id ? draft : item)) : [...prev, draft];
     });
-    refetch();
+    refresh();
     close();
   };
 
@@ -1428,7 +1508,7 @@ function ProductsPanel() {
     }
     setItems((prev) => prev.filter((item) => item.id !== id));
     if (selectedId === id) close();
-    refetch();
+    refresh();
   };
 
   const toggleActive = async (item: EditableProduct) => {
@@ -1444,7 +1524,7 @@ function ProductsPanel() {
       return;
     }
     setItems((prev) => prev.map((entry) => (entry.id === item.id ? next : entry)));
-    refetch();
+    refresh();
   };
 
   return (
@@ -1691,49 +1771,12 @@ function ProductsPanel() {
                   />
                 </div>
 
-                <Field label="Mais fotos (uma URL por linha)">
-                  <textarea
-                    value={draft.gallery.join("\n")}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        gallery: event.target.value.split("\n").filter(Boolean),
-                      })
-                    }
-                    rows={3}
-                    placeholder={"/r11s-2.png\n/r11s-3.png"}
-                    className="w-full resize-none rounded-md border border-input bg-background px-3 py-2.5 font-mono text-xs outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
-                  />
-                  {draft.gallery.length > 0 ? (
-                    <div className="mt-2 grid grid-cols-4 gap-2">
-                      {draft.gallery.map((photo, index) => (
-                        <span
-                          key={`${photo}-${index}`}
-                          className="relative aspect-[4/3] overflow-hidden rounded-md border border-border bg-background"
-                        >
-                          <PreviewImage src={photo} />
-                          <button
-                            type="button"
-                            aria-label="Remover foto"
-                            onClick={() =>
-                              setDraft({
-                                ...draft,
-                                gallery: draft.gallery.filter((_, i) => i !== index),
-                              })
-                            }
-                            className="absolute right-1 top-1 grid size-5 place-items-center rounded bg-black/70 text-white transition-colors hover:bg-black"
-                          >
-                            <X size={11} />
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="mt-2 font-mono text-[11px] text-muted-foreground">
-                      Sem fotos extra — fica só com a imagem de visualização.
-                    </p>
-                  )}
-                </Field>
+                <GalleryField
+                  label="Mais fotos"
+                  photos={draft.gallery}
+                  onChange={(gallery) => setDraft({ ...draft, gallery })}
+                  placeholder={"/r11s-2.png\n/r11s-3.png"}
+                />
 
                 <Field label="Especificações (label | valor)">
                   <div className="space-y-2">
@@ -1875,14 +1918,51 @@ function ImageSlot({
   frame?: string;
   children?: React.ReactNode;
 }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const pick = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    try {
+      onChange(await uploadCatalogImage(file));
+    } catch {
+      setError("Não foi possível carregar essa imagem. Tenta outra.");
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
   return (
     <div>
       <label className="mb-1.5 block text-xs font-medium text-muted-foreground">{label}</label>
+      <div className="flex gap-2">
+        <input
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder={placeholder}
+          className={cn(fieldClass, "min-w-0 flex-1 font-mono text-xs")}
+        />
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          disabled={busy}
+          className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-2 disabled:opacity-60"
+        >
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+          {busy ? "A carregar…" : "Ficheiro"}
+        </button>
+      </div>
       <input
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-        className={cn(fieldClass, "font-mono text-xs")}
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        onChange={(event) => void pick(event.target.files)}
       />
       <div className="mt-2 overflow-hidden rounded-lg border border-border bg-background">
         <div className={cn("relative grid place-items-center bg-surface-2", frame)}>
@@ -1891,6 +1971,104 @@ function ImageSlot({
         </div>
         {children}
       </div>
+      {error && <p className="mt-1 text-[11px] font-medium text-destructive">{error}</p>}
+      {hint && <p className="mt-1 font-mono text-[11px] text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+function GalleryField({
+  label,
+  hint,
+  photos,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  hint?: string | undefined;
+  photos: string[];
+  onChange: (photos: string[]) => void;
+  placeholder: string;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const pick = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const added: string[] = [];
+      for (const file of Array.from(files)) {
+        added.push(await uploadCatalogImage(file));
+      }
+      onChange([...photos, ...added]);
+    } catch {
+      setError("Não foi possível carregar as fotos. Tenta outra vez.");
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  return (
+    <div>
+      <label className="mb-1.5 block text-xs font-medium text-muted-foreground">{label}</label>
+      <textarea
+        value={photos.join("\n")}
+        onChange={(event) => onChange(event.target.value.split("\n").filter(Boolean))}
+        rows={3}
+        placeholder={placeholder}
+        className="w-full resize-none rounded-md border border-input bg-background px-3 py-2.5 font-mono text-xs outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+      />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="sr-only"
+          onChange={(event) => void pick(event.target.files)}
+        />
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          disabled={busy}
+          className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-surface-2 disabled:opacity-60"
+        >
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+          {busy ? "A carregar…" : "Escolher fotos"}
+        </button>
+        <span className="font-mono text-[11px] text-muted-foreground">
+          ou escreve um link por linha
+        </span>
+      </div>
+      {error && <p className="mt-1 text-[11px] font-medium text-destructive">{error}</p>}
+      {photos.length > 0 ? (
+        <div className="mt-2 grid grid-cols-4 gap-2">
+          {photos.map((photo, index) => (
+            <span
+              key={`${photo}-${index}`}
+              className="relative aspect-[4/3] overflow-hidden rounded-md border border-border bg-background"
+            >
+              <PreviewImage src={photo} />
+              <button
+                type="button"
+                aria-label="Remover foto"
+                onClick={() => onChange(photos.filter((_, i) => i !== index))}
+                className="absolute right-1 top-1 grid size-5 place-items-center rounded bg-black/70 text-white transition-colors hover:bg-black"
+              >
+                <X size={11} />
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-2 font-mono text-[11px] text-muted-foreground">
+          Sem fotos extra — fica só com a imagem de visualização.
+        </p>
+      )}
       {hint && <p className="mt-1 font-mono text-[11px] text-muted-foreground">{hint}</p>}
     </div>
   );
@@ -2032,17 +2210,20 @@ const accountToRow = (draft: EditableAccount, position: number): AccountRow => (
 });
 
 function AccountsPanel() {
-  const { accountRows, accountsSource, refetch } = useCatalog();
+  const { accounts, refresh } = useAdminData();
+  const accountsSource = accounts === null ? "local" : "db";
   const [items, setItems] = useState<EditableAccount[]>(() =>
     catalogAccounts.map(accountFromAccount),
   );
   const [draft, setDraft] = useState<EditableAccount | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dbError, setDbError] = useState<string | null>(null);
+  const [featureNote, setFeatureNote] = useState<string | null>(null);
+  const [pickId, setPickId] = useState("");
 
   useEffect(() => {
-    if (accountRows) setItems(accountRows.map(accountFromRow));
-  }, [accountRows]);
+    if (accounts) setItems(accounts.map(accountFromRow));
+  }, [accounts]);
 
   const open = (account: EditableAccount | null) => {
     setSelectedId(account?.id ?? null);
@@ -2067,7 +2248,7 @@ function AccountsPanel() {
         ? prev.map((item) => (item.id === next.id ? next : item))
         : [...prev, next],
     );
-    refetch();
+    refresh();
     return true;
   };
 
@@ -2089,15 +2270,42 @@ function AccountsPanel() {
     }
     setItems((prev) => prev.filter((item) => item.id !== id));
     if (selectedId === id) close();
-    refetch();
+    refresh();
   };
 
-  const toggleFeatured = async (item: EditableAccount) => {
+  const featuredItems = items.filter((item) => item.featured);
+  const candidates = items.filter((item) => !item.featured && item.id !== selectedId);
+
+  const setFeatured = async (item: EditableAccount, featured: boolean) => {
     const position = Math.max(
       0,
       items.findIndex((entry) => entry.id === item.id),
     );
-    await persist({ ...item, featured: !item.featured }, position);
+    const saved = await persist({ ...item, featured }, position);
+    if (saved) setFeatureNote(null);
+    return saved;
+  };
+
+  const toggleFeatured = async (item: EditableAccount) => {
+    if (!item.featured && featuredItems.length >= 3) {
+      setFeatureNote(
+        "Já estão 3 contas em destaque na home — retira uma antes de destacares outra.",
+      );
+      return;
+    }
+    await setFeatured(item, !item.featured);
+  };
+
+  const addFeatured = async () => {
+    const item = items.find((entry) => entry.id === pickId);
+    if (!item) return;
+    if (featuredItems.length >= 3) {
+      setFeatureNote(
+        "Já estão 3 contas em destaque na home — retira uma antes de acrescentar outra.",
+      );
+      return;
+    }
+    if (await setFeatured(item, true)) setPickId("");
   };
 
   return (
@@ -2122,6 +2330,87 @@ function AccountsPanel() {
           {dbError}
         </p>
       )}
+
+      <section className="rounded-xl border border-border bg-surface p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="font-mono text-[10px] uppercase tracking-widest text-accent">Home</p>
+            <h2 className="font-display text-sm font-semibold">
+              Contas ACC em destaque ({featuredItems.length}/3)
+            </h2>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+              São estas que aparecem no topo da homepage, no bloco “Em destaque”.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={pickId}
+              onChange={(event) => setPickId(event.target.value)}
+              aria-label="Escolher conta para destacar"
+              className="h-10 max-w-[15rem] min-w-0 rounded-md border border-input bg-background px-3 text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/25"
+            >
+              <option value="">
+                {candidates.length > 0 ? "Escolhe uma conta…" : "Sem outras contas"}
+              </option>
+              {candidates.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name || item.id}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => void addFeatured()}
+              disabled={!pickId}
+              className="inline-flex h-10 items-center gap-1.5 rounded-md bg-primary px-3.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-45"
+            >
+              <Star size={14} /> Destacar
+            </button>
+          </div>
+        </div>
+
+        <ul className="mt-3 grid gap-2 sm:grid-cols-3">
+          {featuredItems.slice(0, 3).map((item) => (
+            <li
+              key={item.id}
+              className="flex items-center gap-2 rounded-lg border border-border bg-background p-2"
+            >
+              <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-md bg-surface-2">
+                {item.card ? (
+                  <img src={item.card} alt="" className="size-full object-cover" />
+                ) : (
+                  <ImagePlus size={16} className="text-muted-foreground" />
+                )}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-semibold">
+                  {item.name || "Sem nome"}
+                </span>
+                <span className="block truncate font-mono text-[11px] font-bold text-primary">
+                  {item.price || "—"}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => void setFeatured(item, false)}
+                aria-label="Retirar do destaque"
+                className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-2 hover:text-destructive"
+              >
+                <X size={14} />
+              </button>
+            </li>
+          ))}
+          {featuredItems.length === 0 && (
+            <li className="rounded-lg border border-dashed border-border px-3 py-5 text-center text-xs text-muted-foreground sm:col-span-3">
+              Nenhuma conta em destaque — escolhe até 3 na lista.
+            </li>
+          )}
+        </ul>
+
+        {featureNote && (
+          <p className="mt-2 text-[11px] font-medium text-amber-400">{featureNote}</p>
+        )}
+      </section>
 
       <div className="grid gap-4 lg:grid-cols-5">
         <section className="lg:col-span-3">
@@ -2343,49 +2632,12 @@ function AccountsPanel() {
                   />
                 </div>
 
-                <Field label="Mais fotos (uma URL por linha)">
-                  <textarea
-                    value={draft.gallery.join("\n")}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        gallery: event.target.value.split("\n").filter(Boolean),
-                      })
-                    }
-                    rows={3}
-                    placeholder={"/acc-1111-2.jpg\n/acc-1111-3.jpg"}
-                    className="w-full resize-none rounded-md border border-input bg-background px-3 py-2.5 font-mono text-xs outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
-                  />
-                  {draft.gallery.length > 0 ? (
-                    <div className="mt-2 grid grid-cols-4 gap-2">
-                      {draft.gallery.map((photo, index) => (
-                        <span
-                          key={`${photo}-${index}`}
-                          className="relative aspect-[4/3] overflow-hidden rounded-md border border-border bg-background"
-                        >
-                          <PreviewImage src={photo} />
-                          <button
-                            type="button"
-                            aria-label="Remover foto"
-                            onClick={() =>
-                              setDraft({
-                                ...draft,
-                                gallery: draft.gallery.filter((_, i) => i !== index),
-                              })
-                            }
-                            className="absolute right-1 top-1 grid size-5 place-items-center rounded bg-black/70 text-white transition-colors hover:bg-black"
-                          >
-                            <X size={11} />
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="mt-2 font-mono text-[11px] text-muted-foreground">
-                      Sem fotos extra — fica só com a imagem de visualização.
-                    </p>
-                  )}
-                </Field>
+                <GalleryField
+                  label="Mais fotos"
+                  photos={draft.gallery}
+                  onChange={(gallery) => setDraft({ ...draft, gallery })}
+                  placeholder={"/acc-1111-2.jpg\n/acc-1111-3.jpg"}
+                />
 
                 <Field label="Resumo (aparece no cartão)">
                   <input
@@ -2443,6 +2695,409 @@ function AccountsPanel() {
             </div>
           )}
         </section>
+      </div>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------- mensagens */
+
+const timeOf = (iso: string) => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" });
+};
+
+const SENDER_BADGE: Record<string, string> = {
+  ai: "Assistente IA",
+  admin: "Suporte de admin",
+  user: "Cliente",
+};
+
+function MessagesPanel() {
+  const { sessions, profiles, loading, refresh } = useAdminData();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<SupportMessageRow[] | null>(null);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [search, setSearch] = useState("");
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const selected = sessions?.find((session) => session.id === selectedId) ?? null;
+
+  useEffect(() => {
+    if (!selectedId) {
+      setMessages(null);
+      return;
+    }
+    let alive = true;
+    const load = () => {
+      void fetchSupportMessages(selectedId).then((rows) => {
+        if (alive) setMessages(rows);
+      });
+    };
+    load();
+    const stop = subscribeLive(["support_messages", "support_sessions"], load);
+    const poll = window.setInterval(() => {
+      if (!document.hidden) load();
+    }, 5000);
+    return () => {
+      alive = false;
+      stop();
+      window.clearInterval(poll);
+    };
+  }, [selectedId]);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [messages, selectedId]);
+
+  const send = async () => {
+    const value = draft.trim();
+    if (!value || !selectedId || busy) return;
+    setBusy(true);
+    setError(null);
+    const result = await sendSupportMessage(selectedId, "admin", value);
+    if (!result.ok) {
+      setError(result.error ?? "Não foi possível enviar a mensagem.");
+    } else {
+      setDraft("");
+      const rows = await fetchSupportMessages(selectedId);
+      if (rows) setMessages(rows);
+    }
+    setBusy(false);
+  };
+
+  const toggleAi = async () => {
+    if (!selected) return;
+    setError(null);
+    const result = await setSupportAi(selected.id, !selected.ai_enabled);
+    if (!result.ok) setError(result.error ?? "Não foi possível alterar a assistente.");
+    refresh();
+  };
+
+  const withSessions = new Set(
+    (sessions ?? []).map((session) => session.user_id).filter((id): id is string => !!id),
+  );
+  const candidates = (profiles ?? []).filter((profile) => !withSessions.has(profile.id));
+
+  const startWith = async (profile: ProfileAccount) => {
+    setError(null);
+    const id = `sup-${profile.id}`;
+    const result = await createSupportSession({
+      id,
+      userId: profile.id,
+      userName: profile.full_name || profile.email || "Cliente",
+      userEmail: profile.email ?? null,
+      userAvatar: profile.avatar_url ?? null,
+    });
+    if (!result.ok) {
+      setError(result.error ?? "Não foi possível abrir a conversa.");
+      return;
+    }
+    setPicking(false);
+    setSelectedId(id);
+    refresh();
+  };
+
+  const filtered = (sessions ?? []).filter((session) => {
+    const needle = search.trim().toLowerCase();
+    if (!needle) return true;
+    return `${session.user_name} ${session.user_email ?? ""} ${session.subject}`
+      .toLowerCase()
+      .includes(needle);
+  });
+
+  const conversation = (
+    <section className="flex h-full min-h-0 flex-col rounded-xl border border-border bg-surface">
+      {!selected ? (
+        <div className="grid flex-1 place-items-center px-6 py-12 text-center">
+          <div>
+            <MessageSquare size={24} className="mx-auto text-muted-foreground" aria-hidden="true" />
+            <p className="mt-3 font-display text-base font-semibold">Mensagens de suporte</p>
+            <p className="mx-auto mt-1 max-w-[34ch] text-sm text-muted-foreground">
+              As conversas do chat de suporte aparecem aqui em tempo real — responde, liga ou
+              desliga a assistente para cada cliente.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <>
+          <header className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
+            <span className="relative grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 font-semibold text-foreground">
+              {initials(selected.user_name)}
+              {selected.user_avatar && (
+                <img
+                  src={selected.user_avatar}
+                  alt=""
+                  className="absolute inset-0 size-full rounded-full object-cover"
+                />
+              )}
+            </span>
+            <div className="min-w-0 flex-1 leading-tight">
+              <p className="truncate text-sm font-semibold">
+                {selected.user_name}
+                <span className="ml-2 font-mono text-[11px] font-normal text-muted-foreground">
+                  {selected.user_email ?? "sem email"}
+                </span>
+              </p>
+              <p className="truncate text-[11px] text-muted-foreground">
+                {selected.subject} · aberta {relativeTime(selected.created_at)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void toggleAi()}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-mono text-[10px] uppercase tracking-wide transition-colors",
+                selected.ai_enabled
+                  ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/20"
+                  : "border-border bg-background text-muted-foreground hover:text-foreground",
+              )}
+              aria-pressed={selected.ai_enabled}
+            >
+              <Bot size={13} /> assistente {selected.ai_enabled ? "ligada" : "desligada"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedId(null)}
+              className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground lg:hidden"
+              aria-label="Voltar à lista"
+            >
+              <X size={16} />
+            </button>
+          </header>
+
+          <div
+            ref={listRef}
+            className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-4 py-4"
+          >
+            {messages === null && (
+              <p className="py-6 text-center text-sm text-muted-foreground">A carregar…</p>
+            )}
+            {messages?.length === 0 && (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Ainda não há mensagens nesta conversa.
+              </p>
+            )}
+            {messages?.map((message) => {
+              const mine = message.sender === "admin";
+              const badge = SENDER_BADGE[message.sender];
+              return (
+                <div
+                  key={message.id}
+                  className={cn("flex", mine ? "justify-end" : "justify-start")}
+                >
+                  <div
+                    className={cn(
+                      "max-w-[80%] rounded-xl px-3 py-2 text-sm leading-snug",
+                      mine
+                        ? "rounded-br-md bg-primary text-primary-foreground"
+                        : message.sender === "ai"
+                          ? "rounded-bl-md border border-primary/25 bg-primary/10 text-foreground"
+                          : "rounded-bl-md bg-background text-foreground",
+                    )}
+                  >
+                    {!mine && badge && (
+                      <span className="mb-1 inline-flex items-center gap-1 rounded-sm bg-background px-1.5 py-px font-mono text-[9px] uppercase tracking-wide text-muted-foreground">
+                        <Bot size={10} /> {badge}
+                      </span>
+                    )}
+                    {mine && (
+                      <span className="mb-1 inline-flex items-center gap-1 rounded-sm bg-white/15 px-1.5 py-px font-mono text-[9px] uppercase tracking-wide">
+                        <ShieldCheck size={10} /> {badge}
+                      </span>
+                    )}
+                    <span className="whitespace-pre-wrap break-words">{message.body}</span>
+                    <span
+                      className={cn(
+                        "mt-1 block text-right text-[10px] leading-none",
+                        mine ? "text-primary-foreground/70" : "text-muted-foreground",
+                      )}
+                    >
+                      {timeOf(message.created_at)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+            {error && <p className="text-center text-xs text-destructive">{error}</p>}
+          </div>
+
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void send();
+            }}
+            className="flex shrink-0 items-end gap-2 border-t border-border px-4 py-3"
+          >
+            <input
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder={
+                selected.ai_enabled ? "Responder como suporte de admin…" : "Responder ao cliente…"
+              }
+              aria-label="Mensagem"
+              className="h-10 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+            />
+            <button
+              type="submit"
+              disabled={!draft.trim() || busy}
+              className="inline-flex h-10 items-center gap-1.5 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-45"
+            >
+              <Send size={15} /> Enviar
+            </button>
+          </form>
+        </>
+      )}
+    </section>
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative min-w-0 flex-1">
+          <Search
+            size={15}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Procurar cliente ou email"
+            aria-label="Procurar conversa"
+            className="h-10 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => setPicking((value) => !value)}
+          className="inline-flex h-10 items-center gap-1.5 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+        >
+          <Plus size={16} /> Nova conversa
+        </button>
+      </div>
+
+      {picking && (
+        <div className="rounded-xl border border-border bg-surface p-4">
+          <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+            Enviar mensagem a um utilizador
+          </p>
+          {candidates.length === 0 ? (
+            <p className="mt-3 text-sm text-muted-foreground">
+              Todos os utilizadores registados já têm conversa aberta.
+            </p>
+          ) : (
+            <ul className="mt-3 grid max-h-64 gap-2 overflow-y-auto sm:grid-cols-2">
+              {candidates.map((profile) => (
+                <li key={profile.id}>
+                  <button
+                    type="button"
+                    onClick={() => void startWith(profile)}
+                    className="flex w-full items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5 text-left transition-colors hover:border-primary/50"
+                  >
+                    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-surface-2 text-xs font-semibold">
+                      {initials(profile.full_name || profile.email || "C")}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">
+                        {profile.full_name || "Sem nome"}
+                      </span>
+                      <span className="block truncate text-[11px] text-muted-foreground">
+                        {profile.email ?? profile.phone ?? "sem email"}
+                      </span>
+                    </span>
+                    <ChevronRight size={15} className="shrink-0 text-muted-foreground" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-[300px_1fr]">
+        <section
+          className={cn(
+            "flex max-h-[70vh] min-h-0 flex-col rounded-xl border border-border bg-surface",
+            selected && "hidden lg:flex",
+          )}
+        >
+          <div className="flex items-center justify-between border-b border-border px-4 py-3">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+              Conversas ({filtered.length})
+            </p>
+            <button
+              type="button"
+              onClick={refresh}
+              className="grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+              aria-label="Actualizar lista"
+            >
+              <Activity size={14} />
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {sessions === null && !loading && (
+              <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                Corre o schema.sql no Supabase para activar as mensagens.
+              </p>
+            )}
+            {sessions === null && loading && (
+              <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                A carregar conversas…
+              </p>
+            )}
+            {sessions?.length === 0 && (
+              <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                Ainda não há conversas.
+              </p>
+            )}
+            {filtered.map((session) => (
+              <button
+                key={session.id}
+                type="button"
+                onClick={() => setSelectedId(session.id)}
+                className={cn(
+                  "flex w-full items-center gap-3 border-b border-border/60 px-4 py-3 text-left transition-colors",
+                  session.id === selectedId ? "bg-primary/10" : "hover:bg-surface-2",
+                )}
+              >
+                <span className="relative grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 text-xs font-semibold">
+                  {initials(session.user_name)}
+                  {session.user_avatar && (
+                    <img
+                      src={session.user_avatar}
+                      alt=""
+                      className="absolute inset-0 size-full rounded-full object-cover"
+                    />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-medium">{session.user_name}</span>
+                    {!session.ai_enabled && (
+                      <span className="shrink-0 rounded-sm bg-accent/15 px-1 py-px font-mono text-[9px] uppercase text-accent">
+                        admin
+                      </span>
+                    )}
+                  </span>
+                  <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                    {session.subject}
+                  </span>
+                </span>
+                <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                  {relativeTime(session.updated_at)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <div className={cn("min-h-[420px]", !selected && "hidden lg:block")}>{conversation}</div>
       </div>
     </div>
   );

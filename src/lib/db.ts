@@ -239,8 +239,14 @@ export async function saveProduct(row: ProductRow): Promise<DbResult> {
 
 export async function removeProduct(id: string): Promise<DbResult> {
   try {
-    const { error } = await supabase.from("products").delete().eq("id", id);
+    const { data, error } = await supabase.from("products").delete().eq("id", id).select("id");
     if (error) return { ok: false, error: message(error) };
+    if (!data || data.length === 0)
+      return {
+        ok: false,
+        error:
+          "O Supabase não removeu o artigo — corre o schema.sql no SQL Editor e tenta de novo.",
+      };
     return { ok: true };
   } catch (error) {
     return { ok: false, error: message(error) };
@@ -259,8 +265,14 @@ export async function saveAccount(row: AccountRow): Promise<DbResult> {
 
 export async function removeAccount(id: string): Promise<DbResult> {
   try {
-    const { error } = await supabase.from("accounts").delete().eq("id", id);
+    const { data, error } = await supabase.from("accounts").delete().eq("id", id).select("id");
     if (error) return { ok: false, error: message(error) };
+    if (!data || data.length === 0)
+      return {
+        ok: false,
+        error:
+          "O Supabase não removeu o registo — corre o schema.sql no SQL Editor e tenta de novo.",
+      };
     return { ok: true };
   } catch (error) {
     return { ok: false, error: message(error) };
@@ -279,8 +291,14 @@ export async function saveNote(row: NoteRow): Promise<DbResult> {
 
 export async function removeNote(id: string): Promise<DbResult> {
   try {
-    const { error } = await supabase.from("notes").delete().eq("id", id);
+    const { data, error } = await supabase.from("notes").delete().eq("id", id).select("id");
     if (error) return { ok: false, error: message(error) };
+    if (!data || data.length === 0)
+      return {
+        ok: false,
+        error:
+          "O Supabase não removeu o registo — corre o schema.sql no SQL Editor e tenta de novo.",
+      };
     return { ok: true };
   } catch (error) {
     return { ok: false, error: message(error) };

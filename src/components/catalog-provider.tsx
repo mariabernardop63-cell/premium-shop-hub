@@ -72,8 +72,11 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     const accounts = accountRows === null ? localAccounts : accountRows.map(rowToAccount);
     const featured =
       accountRows === null
-        ? localAccounts
-        : accountRows.filter((row) => row.featured).map(rowToAccount);
+        ? localAccounts.slice(0, 3)
+        : accountRows
+            .filter((row) => row.featured)
+            .slice(0, 3)
+            .map(rowToAccount);
 
     return {
       phones,

@@ -725,8 +725,23 @@ export function Checkout({
                       maxLength={PHONE_DIGITS}
                       placeholder="84 123 4567"
                       aria-invalid={!phoneOk && phone.length > 0}
-                      className={fieldClass}
+                      aria-describedby="co-phone-error"
+                      className={cn(
+                        fieldClass,
+                        !phoneOk &&
+                          phone.length > 0 &&
+                          "border-destructive focus:border-destructive focus:ring-destructive/25",
+                      )}
                     />
+                    {!phoneOk && phone.length > 0 && (
+                      <p
+                        id="co-phone-error"
+                        role="alert"
+                        className="mt-1.5 text-xs font-medium leading-snug text-destructive"
+                      >
+                        {phoneError}
+                      </p>
+                    )}
                   </Labeled>
                   <p className="-mt-1 text-[11px] leading-relaxed text-muted-foreground">
                     Usa o número do WhatsApp com que vais enviar o dinheiro — é com ele que
@@ -1053,7 +1068,12 @@ export function Checkout({
             </div>
 
             {step === "form" && (
-              <p className="px-4 pt-2 text-[11px] text-muted-foreground sm:px-5">
+              <p
+                className={cn(
+                  "px-4 pt-2 text-[11px] leading-snug sm:px-5",
+                  !formOk && !phoneOk ? "font-medium text-destructive" : "text-muted-foreground",
+                )}
+              >
                 {formOk
                   ? method
                     ? `Vais pagar com ${methodLabel(method)}.`
