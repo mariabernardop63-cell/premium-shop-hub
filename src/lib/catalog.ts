@@ -397,77 +397,6 @@ export type Account = {
   gallery: string[];
 };
 
-export const accounts: Account[] = [
-  {
-    id: "acc-1111",
-    name: "ACC 1111",
-    game: "free-fire",
-    gameLabel: "Free Fire",
-    level: 62,
-    created: 2022,
-    region: "África",
-    prime: "Nível 3",
-    price: "500 MT",
-    image: "/acc-1111.jpg",
-    status: "pronta a jogar",
-    summary: "conta Free Fire · pronta a jogar",
-    description:
-      "Conta Free Fire ativa, com coleção de skins equipadas e progresso regular. Entregamos com acesso completo e apoio na troca de e-mail após a compra.",
-    highlights: [
-      "Skins permanentes de arma equipadas",
-      "Troca de e-mail e senha acompanhada",
-      "Sem sanções nem bloqueios ativos",
-    ],
-    gallery: ["/acc-1111.jpg"],
-  },
-  {
-    id: "acc-2222",
-    name: "ACC 2222",
-    game: "pubg",
-    gameLabel: "PUBG Mobile",
-    level: 72,
-    created: 2021,
-    region: "América",
-    prime: "Nível 5",
-    price: "1600 MT",
-    image: "/acc-1600.jpg",
-    status: "nível 72",
-    summary: "PUBG Mobile · nível 72",
-    description:
-      "Conta PUBG Mobile de alto nível, com clã ativo, arsenal completo e histórico limpo. Ideal para quem quer entrar direto em partidas competitivas.",
-    highlights: [
-      "Arsenal com armas e skins raras",
-      "Clã ativo e histórico limpo",
-      "Transferência de conta verificada",
-    ],
-    gallery: ["/acc-1600.jpg"],
-  },
-  {
-    id: "acc-3333",
-    name: "ACC 3333",
-    game: "free-fire",
-    gameLabel: "Free Fire",
-    level: 58,
-    created: 2024,
-    region: "Brasil",
-    prime: "Sem prime",
-    price: "950 MT",
-    image: "/acc-3.jpg",
-    status: "pronta a jogar",
-    summary: "conta Free Fire · pronta a jogar",
-    description:
-      "Conta Free Fire recente, criada em 2024, com personagens desbloqueados e progresso acelerado. Boa entrada para quem procura uma conta jovem e estável.",
-    highlights: [
-      "Personagens e emotes desbloqueados",
-      "Conta jovem, sem histórico de baniu",
-      "Apoio na recuperação incluído",
-    ],
-    gallery: ["/acc-3.jpg"],
-  },
-];
-
-export const accountById = (id: string) => accounts.find((account) => account.id === id);
-
 export const accountCardImage = (account: Account) => account.cardImage || account.image;
 
 export type AccountFilters = {
@@ -488,8 +417,6 @@ export const filterAccountList = (list: Account[], filters: AccountFilters) =>
     }
     return true;
   });
-
-export const filterAccounts = (filters: AccountFilters) => filterAccountList(accounts, filters);
 
 export type Phone = {
   id: string;

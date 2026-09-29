@@ -46,7 +46,6 @@ import {
 } from "react";
 import { WhatsAppIcon } from "@/components/brand-icons";
 import { useCatalog } from "@/components/catalog-provider";
-import { accounts as catalogAccounts, phones as catalogPhones } from "@/lib/catalog";
 import {
   fetchAccounts,
   fetchNotes,
@@ -1393,24 +1392,6 @@ const emptyProduct = (): EditableProduct => ({
   active: true,
 });
 
-const productFromPhone = (phone: (typeof catalogPhones)[number]): EditableProduct => ({
-  id: phone.id,
-  name: phone.name,
-  brand: phone.brand,
-  price: phone.price,
-  condition: phone.condition,
-  origin: "nacional",
-  description: phone.description,
-  bio: phone.detail,
-  card: phone.cardImage ?? phone.image,
-  hero: phone.image,
-  gallery: phone.gallery ?? [],
-  specs: phone.specs,
-  features: phone.features.join("\n"),
-  featured: false,
-  active: true,
-});
-
 const productFromRow = (row: ProductRow): EditableProduct => ({
   id: row.id,
   name: row.name,
@@ -1453,8 +1434,8 @@ const productToRow = (draft: EditableProduct, position: number): ProductRow => (
 
 function ProductsPanel() {
   const { products, refresh } = useAdminData();
-  const productsSource = products === null ? "local" : "db";
-  const [items, setItems] = useState<EditableProduct[]>(() => catalogPhones.map(productFromPhone));
+  const productsSource = products === null ? "erro" : "db";
+  const [items, setItems] = useState<EditableProduct[]>([]);
   const [origin, setOrigin] = useState<"nacional" | "internacional">("nacional");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<EditableProduct | null>(null);
@@ -1552,7 +1533,7 @@ function ProductsPanel() {
 
         <span className="font-mono text-xs text-muted-foreground">
           {visible.length} artigos ·{" "}
-          {productsSource === "local" ? "catálogo local" : "base de dados"}
+          {productsSource === "erro" ? "sem ligação à base de dados" : "base de dados"}
         </span>
 
         <button
@@ -2147,26 +2128,6 @@ const splitLines = (value: string) =>
     .map((line) => line.trim())
     .filter(Boolean);
 
-const accountFromAccount = (account: (typeof catalogAccounts)[number]): EditableAccount => ({
-  id: account.id,
-  name: account.name,
-  game: account.gameLabel,
-  level: String(account.level || ""),
-  created: String(account.created || ""),
-  prime: account.prime,
-  region: account.region,
-  price: account.price,
-  status: account.status,
-  summary: account.summary,
-  description: account.description,
-  card: account.cardImage ?? account.image,
-  hero: account.image,
-  gallery: account.gallery,
-  highlights: account.highlights.join("\n"),
-  featured: true,
-  active: true,
-});
-
 const accountFromRow = (row: AccountRow): EditableAccount => ({
   id: row.id,
   name: row.name,
@@ -2211,10 +2172,8 @@ const accountToRow = (draft: EditableAccount, position: number): AccountRow => (
 
 function AccountsPanel() {
   const { accounts, refresh } = useAdminData();
-  const accountsSource = accounts === null ? "local" : "db";
-  const [items, setItems] = useState<EditableAccount[]>(() =>
-    catalogAccounts.map(accountFromAccount),
-  );
+  const accountsSource = accounts === null ? "erro" : "db";
+  const [items, setItems] = useState<EditableAccount[]>([]);
   const [draft, setDraft] = useState<EditableAccount | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dbError, setDbError] = useState<string | null>(null);
@@ -2314,7 +2273,7 @@ function AccountsPanel() {
         <p className="font-mono text-xs text-muted-foreground">
           {items.length} contas publicadas ·{" "}
           {items.filter((item) => item.status !== "vendida").length} disponíveis ·{" "}
-          {accountsSource === "local" ? "catálogo local" : "base de dados"}
+          {accountsSource === "erro" ? "sem ligação à base de dados" : "base de dados"}
         </p>
         <button
           type="button"

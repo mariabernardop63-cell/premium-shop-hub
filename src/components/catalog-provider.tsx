@@ -8,12 +8,7 @@ import {
   type ReactNode,
 } from "react";
 
-import {
-  accounts as localAccounts,
-  phones as localPhones,
-  type Account,
-  type Phone,
-} from "@/lib/catalog";
+import { type Account, type Phone } from "@/lib/catalog";
 import {
   fetchAccounts,
   fetchProducts,
@@ -23,7 +18,7 @@ import {
   type ProductRow,
 } from "@/lib/db";
 
-export type CatalogSource = "loading" | "db" | "local";
+export type CatalogSource = "loading" | "db" | "erro";
 
 type CatalogValue = {
   phones: Phone[];
@@ -61,18 +56,18 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<CatalogValue>(() => {
     const productsSource: CatalogSource =
-      rows === null ? "loading" : rows.products === null ? "local" : "db";
+      rows === null ? "loading" : rows.products === null ? "erro" : "db";
     const accountsSource: CatalogSource =
-      rows === null ? "loading" : rows.accounts === null ? "local" : "db";
+      rows === null ? "loading" : rows.accounts === null ? "erro" : "db";
 
     const productRows = rows?.products ?? null;
     const accountRows = rows?.accounts ?? null;
 
-    const phones = productRows === null ? localPhones : productRows.map(rowToPhone);
-    const accounts = accountRows === null ? localAccounts : accountRows.map(rowToAccount);
+    const phones = productRows === null ? [] : productRows.map(rowToPhone);
+    const accounts = accountRows === null ? [] : accountRows.map(rowToAccount);
     const featured =
       accountRows === null
-        ? localAccounts.slice(0, 3)
+        ? []
         : accountRows
             .filter((row) => row.featured)
             .slice(0, 3)

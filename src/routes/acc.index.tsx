@@ -75,7 +75,7 @@ const EMPTY_FILTERS: AccountFilters = { game: "tudo", level: "tudo", year: "tudo
 
 function AccountsPage() {
   const { openChat } = useChrome();
-  const { accounts } = useCatalog();
+  const { accounts, accountsSource, refetch } = useCatalog();
   const [filters, setFilters] = useState<AccountFilters>(EMPTY_FILTERS);
   const [activeFilter, setActiveFilter] = useState<keyof AccountFilters | null>(null);
   const results = filterAccountList(accounts, filters);
@@ -168,12 +168,27 @@ function AccountsPage() {
           />
         ))}
 
+        {accountsSource === "erro" && (
+          <div className="mt-6 flex flex-wrap items-center gap-3 rounded-xl border border-destructive/70 bg-destructive/10 px-4 py-3">
+            <p className="text-sm text-destructive">
+              Não foi possível carregar as contas da base de dados.
+            </p>
+            <button
+              type="button"
+              onClick={() => refetch()}
+              className="ml-auto rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+            >
+              Tentar novamente
+            </button>
+          </div>
+        )}
+
         <div className="mt-6 space-y-4">
           {results.map((account) => (
             <AccountRow key={account.id} account={account} gameLabel={gameLabel} />
           ))}
 
-          {results.length === 0 && (
+          {results.length === 0 && accountsSource !== "erro" && (
             <div className="rounded-xl border border-dashed border-border bg-surface px-5 py-12 text-center">
               <p className="font-display text-lg font-semibold">Nenhuma conta encontrada</p>
               <p className="mt-2 text-sm text-muted-foreground">

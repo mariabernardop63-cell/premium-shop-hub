@@ -1,5 +1,5 @@
 import type { Account, Phone } from "@/lib/catalog";
-import { supabase } from "@/lib/supabase";
+import { publicSupabase, supabase } from "@/lib/supabase";
 
 export type Spec = { label: string; value: string };
 
@@ -149,7 +149,7 @@ async function selectAll<T>(
 
 export async function fetchProducts(activeOnly = false): Promise<ProductRow[] | null> {
   try {
-    let query = supabase.from("products").select("*");
+    let query = publicSupabase.from("products").select("*");
     if (activeOnly) query = query.eq("active", true);
     const { data, error } = await query.order("position", { ascending: true });
     if (error) return null;
@@ -161,7 +161,7 @@ export async function fetchProducts(activeOnly = false): Promise<ProductRow[] | 
 
 export async function fetchAccounts(activeOnly = false): Promise<AccountRow[] | null> {
   try {
-    let query = supabase.from("accounts").select("*");
+    let query = publicSupabase.from("accounts").select("*");
     if (activeOnly) query = query.eq("active", true);
     const { data, error } = await query.order("position", { ascending: true });
     if (error) return null;
@@ -229,7 +229,7 @@ export const rowToAccount = (row: AccountRow): Account => ({
 
 export async function saveProduct(row: ProductRow): Promise<DbResult> {
   try {
-    const { error } = await supabase.from("products").upsert(row, { onConflict: "id" });
+    const { error } = await publicSupabase.from("products").upsert(row, { onConflict: "id" });
     if (error) return { ok: false, error: message(error) };
     return { ok: true };
   } catch (error) {
@@ -239,7 +239,11 @@ export async function saveProduct(row: ProductRow): Promise<DbResult> {
 
 export async function removeProduct(id: string): Promise<DbResult> {
   try {
-    const { data, error } = await supabase.from("products").delete().eq("id", id).select("id");
+    const { data, error } = await publicSupabase
+      .from("products")
+      .delete()
+      .eq("id", id)
+      .select("id");
     if (error) return { ok: false, error: message(error) };
     if (!data || data.length === 0)
       return {
@@ -255,7 +259,7 @@ export async function removeProduct(id: string): Promise<DbResult> {
 
 export async function saveAccount(row: AccountRow): Promise<DbResult> {
   try {
-    const { error } = await supabase.from("accounts").upsert(row, { onConflict: "id" });
+    const { error } = await publicSupabase.from("accounts").upsert(row, { onConflict: "id" });
     if (error) return { ok: false, error: message(error) };
     return { ok: true };
   } catch (error) {
@@ -265,7 +269,11 @@ export async function saveAccount(row: AccountRow): Promise<DbResult> {
 
 export async function removeAccount(id: string): Promise<DbResult> {
   try {
-    const { data, error } = await supabase.from("accounts").delete().eq("id", id).select("id");
+    const { data, error } = await publicSupabase
+      .from("accounts")
+      .delete()
+      .eq("id", id)
+      .select("id");
     if (error) return { ok: false, error: message(error) };
     if (!data || data.length === 0)
       return {

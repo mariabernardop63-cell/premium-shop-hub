@@ -21,23 +21,44 @@ function getSupabase(): SupabaseClient {
   return sharedClient;
 }
 
-// Cliente adiado: só é criado no primeiro acesso.
+let publicSharedClient: SupabaseClient | undefined;
+
+function getPublicSupabase(): SupabaseClient {
+  publicSharedClient ??= createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey: "alphagamer-public",
+    },
+  });
+  return publicSharedClient;
+}
+
 // O createClient inicializaria o RealtimeClient no módulo e rebenta em SSR/Node 20 (sem WebSocket nativo).
-export const supabase: SupabaseClient = new Proxy({} as SupabaseClient, {
-  get(_target, property) {
-    const client = getSupabase();
-    const value: unknown = Reflect.get(client, property, client);
-    return typeof value === "function"
-      ? (value as (...args: never[]) => unknown).bind(client)
-      : value;
-  },
-  set(_target, property, value) {
-    return Reflect.set(getSupabase(), property, value);
-  },
-  has(_target, property) {
-    return Reflect.has(getSupabase(), property);
-  },
-});
+function lazyClient(factory: () => SupabaseClient): SupabaseClient {
+  let client: SupabaseClient | undefined;
+  const ensure = () => (client ??= factory());
+  return new Proxy({} as SupabaseClient, {
+    get(_target, property) {
+      const instance = ensure();
+      const value: unknown = Reflect.get(instance, property, instance);
+      return typeof value === "function"
+        ? (value as (...args: never[]) => unknown).bind(instance)
+        : value;
+    },
+    set(_target, property, value) {
+      return Reflect.set(ensure(), property, value);
+    },
+    has(_target, property) {
+      return Reflect.has(ensure(), property);
+    },
+  });
+}
+
+export const supabase: SupabaseClient = lazyClient(getSupabase);
+
+export const publicSupabase: SupabaseClient = lazyClient(getPublicSupabase);
 
 export type ProfileRow = {
   id: string;
