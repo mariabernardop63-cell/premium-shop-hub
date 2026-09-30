@@ -99,5 +99,12 @@ export function authErrorMessage(error: { message?: string } | null | undefined)
     return "Introduz um email válido.";
   if (lower.includes("database error") || lower.includes("failed to fetch"))
     return "Falha de ligação. Verifica a tua internet e tenta outra vez.";
+  if (
+    lower.includes("upstream request timeout") ||
+    lower.includes("gateway") ||
+    lower.includes("timeout") ||
+    lower.includes("timed out")
+  )
+    return "O servidor do Supabase demorou a responder (tempo esgotado). Tenta novamente dentro de um minuto.";
   return message;
 }

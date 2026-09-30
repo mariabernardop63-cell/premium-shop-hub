@@ -8,6 +8,28 @@ import type { OrderRow, ProfileRow } from "@/lib/supabase";
 
 export type AuthResult = { ok: boolean; error?: string; needsCode?: boolean };
 
+const AUTH_TIMEOUT_MS = 25_000;
+const TIMEOUT_ERROR =
+  "O servidor do Supabase demorou a responder (tempo esgotado). Tenta novamente dentro de um minuto.";
+
+// O envio de email pelo Supabase pode bloquear (SMTP mal configurado) e deixar
+// o botão a girar para sempre: aqui cortamos aos 25s com uma mensagem clara.
+const guard = (work: () => Promise<AuthResult>): Promise<AuthResult> => {
+  const settled = work().then(
+    (value) => value,
+    (error: unknown) => ({
+      ok: false as const,
+      error: authErrorMessage(error as { message?: string }),
+    }),
+  );
+  return Promise.race([
+    settled,
+    new Promise<AuthResult>((resolve) =>
+      window.setTimeout(() => resolve({ ok: false, error: TIMEOUT_ERROR }), AUTH_TIMEOUT_MS),
+    ),
+  ]);
+};
+
 type AuthContextValue = {
   user: User | null;
   profile: ProfileRow | null;
@@ -151,61 +173,67 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       orders,
       totalSpent,
       loading,
-      async signUp({ name, email, password }) {
-        const { data, error } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: { data: { full_name: name.trim() } },
-        });
-        if (error) return { ok: false, error: authErrorMessage(error) };
-        if (data.user && data.session) {
+      signUp: ({ name, email, password }) =>
+        guard(async () => {
+          const { data, error } = await supabase.auth.signUp({
+            email: email.trim(),
+            password,
+            options: { data: { full_name: name.trim() } },
+          });
+          if (error) return { ok: false, error: authErrorMessage(error) };
+          if (data.user && data.session) {
+            await loadAccount(data.user);
+            return { ok: true, needsCode: false };
+          }
+          if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0)
+            return { ok: false, error: "Já existe uma conta com este email." };
+          // Sem sessão: o Supabase está a esperar que o email seja confirmado.
+          return { ok: true, needsCode: !data.session };
+        }),
+      signIn: ({ email, password }) =>
+        guard(async () => {
+          const { data, error } = await supabase.auth.signInWithPassword({
+            email: email.trim(),
+            password,
+          });
+          if (error) return { ok: false, error: authErrorMessage(error) };
           await loadAccount(data.user);
-          return { ok: true, needsCode: false };
-        }
-        if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0)
-          return { ok: false, error: "Já existe uma conta com este email." };
-        // Sem sessão: o Supabase está a esperar que o email seja confirmado.
-        return { ok: true, needsCode: !data.session };
-      },
-      async signIn({ email, password }) {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (error) return { ok: false, error: authErrorMessage(error) };
-        await loadAccount(data.user);
-        return { ok: true };
-      },
-      async verifyOtp({ email, token, type }) {
-        const { data, error } = await supabase.auth.verifyOtp({
-          email: email.trim(),
-          token: token.trim(),
-          type,
-        });
-        if (!error && data.session) {
-          await loadAccount(data.user ?? null);
           return { ok: true };
-        }
-        return { ok: false, error: authErrorMessage(error) };
-      },
-      async resendOtp({ email, type }) {
-        const { error } =
-          type === "signup"
-            ? await supabase.auth.resend({ type: "signup", email: email.trim() })
-            : await supabase.auth.resetPasswordForEmail(email.trim());
-        if (error) return { ok: false, error: authErrorMessage(error) };
-        return { ok: true };
-      },
-      async sendRecovery(email) {
-        const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
-        if (error) return { ok: false, error: authErrorMessage(error) };
-        return { ok: true };
-      },
-      async setPassword(password) {
-        const { error } = await supabase.auth.updateUser({ password });
-        if (error) return { ok: false, error: authErrorMessage(error) };
-        return { ok: true };
-      },
+        }),
+      verifyOtp: ({ email, token, type }) =>
+        guard(async () => {
+          const { data, error } = await supabase.auth.verifyOtp({
+            email: email.trim(),
+            token: token.trim(),
+            type,
+          });
+          if (!error && data.session) {
+            await loadAccount(data.user ?? null);
+            return { ok: true };
+          }
+          return { ok: false, error: authErrorMessage(error) };
+        }),
+      resendOtp: ({ email, type }) =>
+        guard(async () => {
+          const { error } =
+            type === "signup"
+              ? await supabase.auth.resend({ type: "signup", email: email.trim() })
+              : await supabase.auth.resetPasswordForEmail(email.trim());
+          if (error) return { ok: false, error: authErrorMessage(error) };
+          return { ok: true };
+        }),
+      sendRecovery: (email) =>
+        guard(async () => {
+          const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+          if (error) return { ok: false, error: authErrorMessage(error) };
+          return { ok: true };
+        }),
+      setPassword: (password) =>
+        guard(async () => {
+          const { error } = await supabase.auth.updateUser({ password });
+          if (error) return { ok: false, error: authErrorMessage(error) };
+          return { ok: true };
+        }),
       async updateProfile(patch) {
         if (!user) return { ok: false, error: "Precisas de iniciar sessão." };
         const { error } = await supabase

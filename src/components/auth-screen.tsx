@@ -48,6 +48,8 @@ export function AuthScreen({
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [notice, setNotice] = useState("");
+  const [noticeKind, setNoticeKind] = useState<"error" | "info">("error");
+  const noticeRef = useRef<HTMLParagraphElement | null>(null);
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState("");
   // Transição entre "Entrar" e "Criar conta": sai para um lado, entra pelo outro.
@@ -78,6 +80,11 @@ export function AuthScreen({
     onHoldChange?.(open && view === "otp");
     return () => onHoldChange?.(false);
   }, [open, view, onHoldChange]);
+
+  // O aviso/erro fica no fim do conteúdo: traz-lo à vista para não passar despercebido.
+  useEffect(() => {
+    if (notice) noticeRef.current?.scrollIntoView({ block: "nearest" });
+  }, [notice]);
 
   const close = () => onOpenChange(false);
 
@@ -111,6 +118,13 @@ export function AuthScreen({
     }, 1100);
   };
 
+  // Erro (vermelho) e aviso (neutro) partilham o mesmo espaço: por defeito é erro,
+  // para que uma falha nunca passe despercebida.
+  const showNotice = (message: string, kind: "error" | "info" = "error") => {
+    setNotice(message);
+    setNoticeKind(kind);
+  };
+
   const validateEmail = () => {
     if (!EMAIL_RE.test(email.trim())) {
       setErrors({ email: "Introduz um email válido." });
@@ -132,7 +146,7 @@ export function AuthScreen({
     const result = await auth.signIn({ email, password });
     setLoading(false);
     if (!result.ok) {
-      setNotice(result.error ?? "Não foi possível entrar.");
+      showNotice(result.error ?? "Não foi possível entrar.");
       return;
     }
     finish("Sessão iniciada");
@@ -157,7 +171,7 @@ export function AuthScreen({
     const result = await auth.signUp({ name, email, password });
     setLoading(false);
     if (!result.ok) {
-      setNotice(result.error ?? "Não foi possível criar a conta.");
+      showNotice(result.error ?? "Não foi possível criar a conta.");
       onHoldChange?.(false);
       return;
     }
@@ -171,7 +185,7 @@ export function AuthScreen({
       return;
     }
     switchView("otp");
-    setNotice(`Enviamos um código de 6 dígitos para ${email.trim()}.`);
+    showNotice(`Enviamos um código de 6 dígitos para ${email.trim()}.`, "info");
   };
 
   const handleVerify = async (event: React.FormEvent) => {
@@ -186,7 +200,7 @@ export function AuthScreen({
     const result = await auth.verifyOtp({ email, token: code, type: purpose });
     setLoading(false);
     if (!result.ok) {
-      setNotice(result.error ?? "Código inválido.");
+      showNotice(result.error ?? "Código inválido.");
       return;
     }
     if (purpose === "signup") finish("Conta criada");
@@ -194,7 +208,7 @@ export function AuthScreen({
       setCode("");
       setNotice("");
       switchView("reset");
-      setNotice("Confirma a tua nova password.");
+      showNotice("Confirma a tua nova password.", "info");
     }
   };
 
@@ -207,13 +221,13 @@ export function AuthScreen({
     const result = await auth.sendRecovery(email);
     setLoading(false);
     if (!result.ok) {
-      setNotice(result.error ?? "Não foi possível enviar o código.");
+      showNotice(result.error ?? "Não foi possível enviar o código.");
       return;
     }
     setPurpose("recovery");
     setCode("");
     switchView("otp");
-    setNotice(`Enviamos um código de recuperação para ${email.trim()}.`);
+    showNotice(`Enviamos um código de recuperação para ${email.trim()}.`, "info");
   };
 
   const handleResend = async () => {
@@ -221,10 +235,11 @@ export function AuthScreen({
     setLoading(true);
     const result = await auth.resendOtp({ email, type: purpose });
     setLoading(false);
-    setNotice(
+    showNotice(
       result.ok
         ? `Novo código enviado para ${email.trim()}.`
         : (result.error ?? "Não foi possível reenviar o código."),
+      result.ok ? "info" : "error",
     );
   };
 
@@ -244,7 +259,7 @@ export function AuthScreen({
     const result = await auth.setPassword(password);
     setLoading(false);
     if (!result.ok) {
-      setNotice(result.error ?? "Não foi possível alterar a password.");
+      showNotice(result.error ?? "Não foi possível alterar a password.");
       return;
     }
     finish("Password alterada");
@@ -903,7 +918,17 @@ export function AuthScreen({
                   )}
 
                   {notice && (
-                    <p className="mt-4 rounded-md border border-border bg-surface px-3 py-2.5 text-center text-sm text-muted-foreground">
+                    <p
+                      ref={noticeRef}
+                      role={noticeKind === "error" ? "alert" : "status"}
+                      aria-live="polite"
+                      className={cn(
+                        "mt-4 rounded-md border px-3 py-2.5 text-center text-sm",
+                        noticeKind === "error"
+                          ? "border-destructive/60 bg-destructive/10 font-medium text-destructive"
+                          : "border-border bg-surface text-muted-foreground",
+                      )}
+                    >
                       {notice}
                     </p>
                   )}
