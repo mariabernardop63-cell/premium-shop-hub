@@ -12,7 +12,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { fetchProfiles, isOnline, type ProfileAccount } from "@/lib/db";
 import { fetchChatMessages, sendChatMessage, subscribeLive, type ChatMessageRow } from "@/lib/chat";
@@ -28,6 +28,7 @@ type Member = {
   color: string;
   avatar: string;
   online: boolean;
+  lastSeen: string | null;
 };
 
 const ROLE_LABEL: Record<Role, string> = {
@@ -81,6 +82,25 @@ const dayOf = (iso: string): string => {
 
 const DAY_TODAY = "Hoje";
 
+const FAKE_MEMBERS = 280;
+
+const blockDownload = (event: SyntheticEvent) => {
+  event.preventDefault();
+};
+
+const isToday = (iso: string | null | undefined): boolean => {
+  if (!iso) return false;
+  const time = Date.parse(iso);
+  if (Number.isNaN(time)) return false;
+  const date = new Date(time);
+  const now = new Date();
+  return (
+    date.getDate() === now.getDate() &&
+    date.getMonth() === now.getMonth() &&
+    date.getFullYear() === now.getFullYear()
+  );
+};
+
 const stampOf = (iso: string) => {
   const time = new Date(iso);
   if (Number.isNaN(time.getTime())) return "";
@@ -92,11 +112,13 @@ function ChatAvatar({
   name,
   size,
   className,
+  protect = true,
 }: {
   src: string;
   name: string;
   size: number;
   className?: string;
+  protect?: boolean;
 }) {
   const [broken, setBroken] = useState(false);
   const show = src && !broken;
@@ -104,17 +126,22 @@ function ChatAvatar({
     <span
       className={cn(
         "grid shrink-0 place-items-center overflow-hidden rounded-full bg-[#2a3942] font-semibold text-[#0b141a]",
+        protect &&
+          "select-none [-webkit-touch-callout:none] [-webkit-user-drag:none] [-webkit-user-select:none]",
         className,
       )}
       style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.38)) }}
+      onContextMenu={protect ? blockDownload : undefined}
+      onDragStart={protect ? blockDownload : undefined}
     >
       {show ? (
         <img
           src={src}
           alt={name}
           loading="lazy"
+          draggable={false}
           onError={() => setBroken(true)}
-          className="size-full object-cover"
+          className={cn("size-full object-cover", protect && "pointer-events-none")}
         />
       ) : (
         <span
@@ -222,6 +249,7 @@ export function GroupChat({
       color: "#25D366",
       avatar: profile?.avatar_url ?? "",
       online: true,
+      lastSeen: new Date().toISOString(),
     }),
     [user?.id, displayName, profile?.avatar_url],
   );
@@ -235,16 +263,19 @@ export function GroupChat({
       color: colorFor(entry.id),
       avatar: entry.avatar_url ?? "",
       online: isOnline(entry.last_seen),
+      lastSeen: entry.last_seen,
     }));
   }, [people]);
 
   const visibleMembers = useMemo(
-    () => (user?.id ? members.filter((entry) => entry.id !== user.id) : members),
+    () =>
+      members.filter((entry) => entry.id !== user?.id && (entry.online || isToday(entry.lastSeen))),
     [members, user?.id],
   );
 
-  const onlineCount = visibleMembers.filter((entry) => entry.online).length + (user ? 1 : 0);
-  const memberCount = visibleMembers.length + (user ? 1 : 0);
+  const onlineCount = visibleMembers.length + (user ? 1 : 0);
+  const memberCount =
+    members.filter((entry) => entry.id !== user?.id).length + (user ? 1 : 0) + FAKE_MEMBERS;
 
   const memberOf = (row: ChatMessageRow): Member => {
     if (row.author_id && row.author_id === user?.id) return me;
@@ -257,6 +288,7 @@ export function GroupChat({
       color: colorFor(row.author_id ?? row.id),
       avatar: row.author_avatar ?? "",
       online: false,
+      lastSeen: null,
     };
   };
 
@@ -310,13 +342,14 @@ export function GroupChat({
           src="/alphagamer-logo-light.png"
           name="AlphaGamer"
           size={72}
+          protect={false}
           className="mx-auto rounded-2xl bg-white/10"
         />
         <p className="mt-3 font-display text-base font-semibold text-white">
           AlphaGamer Comunidade
         </p>
         <p className="mt-1 text-xs text-[#8696a0]">
-          {memberCount} {memberCount === 1 ? "membro" : "membros"} · {onlineCount} online
+          {memberCount} membros · {onlineCount} online
         </p>
         <p className="mx-auto mt-3 max-w-[24ch] text-xs leading-relaxed text-[#8696a0]">
           Canal oficial de novidades, promoções e estado das encomendas.
@@ -325,10 +358,10 @@ export function GroupChat({
 
       <div className="flex items-center justify-between px-5 pb-2 pt-4">
         <p className="font-mono text-[10px] uppercase tracking-widest text-[#8696a0]">
-          Membros ({memberCount})
+          Membros online ({onlineCount})
         </p>
         <span className="rounded-full bg-[#25D366]/15 px-2 py-0.5 text-[10px] font-semibold text-[#25D366]">
-          {onlineCount} online
+          {memberCount} no grupo
         </span>
       </div>
 
@@ -337,9 +370,9 @@ export function GroupChat({
         {visibleMembers.map((member) => (
           <MemberRow key={member.id} member={member} />
         ))}
-        {visibleMembers.length === 0 && !user && (
+        {visibleMembers.length === 0 && (
           <p className="px-4 py-6 text-center text-xs text-[#8696a0]">
-            Ainda não há outros membros registados.
+            {user ? "Ninguém mais está online hoje." : "Ainda não há outros membros registados."}
           </p>
         )}
       </div>
@@ -376,6 +409,7 @@ export function GroupChat({
               src="/alphagamer-logo-light.png"
               name="AlphaGamer"
               size={40}
+              protect={false}
               className="rounded-full"
             />
 
@@ -394,14 +428,14 @@ export function GroupChat({
                 </span>
               </p>
               <p className="truncate text-[12px] text-[#8696a0]">
-                {memberCount} {memberCount === 1 ? "membro" : "membros"} · {onlineCount} online
+                {memberCount} membros · {onlineCount} online
               </p>
             </div>
 
             <button
               type="button"
               onClick={() => setShowMembers(true)}
-              aria-label="Ver membros"
+              aria-label="Ver membros online"
               className="grid size-9 shrink-0 place-items-center rounded-full text-[#aebac1] transition-colors hover:bg-white/10 lg:hidden"
             >
               <Users size={19} />
@@ -621,7 +655,7 @@ export function GroupChat({
               <div className="flex h-full flex-col">
                 <div className="flex shrink-0 items-center justify-between border-b border-white/5 px-3 py-2.5">
                   <span className="flex items-center gap-2 text-sm font-semibold text-white">
-                    <Users size={17} className="text-[#25D366]" /> Membros
+                    <Users size={17} className="text-[#25D366]" /> Membros online
                   </span>
                   <button
                     type="button"
@@ -672,7 +706,7 @@ function MemberRow({ member, isYou }: { member: Member; isYou?: boolean }) {
             </>
           ) : (
             <>
-              <Eye size={11} className="opacity-70" /> visto recentemente
+              <Eye size={11} className="opacity-70" /> online hoje
             </>
           )}
         </span>

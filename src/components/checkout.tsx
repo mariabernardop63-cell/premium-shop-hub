@@ -29,7 +29,7 @@ import {
   methodLogo,
   orderTimestamp,
 } from "@/lib/checkout";
-import { gameIdField } from "@/lib/game-ids";
+import { gameIdField, isGiftCard as isGiftCardGroup } from "@/lib/game-ids";
 import { paymentMethodFields } from "@/lib/settings";
 import {
   OTHER_BAIRRO,
@@ -237,7 +237,7 @@ export function Checkout({
 
   const gameIdFieldSpec =
     item?.kind === "recharge" && item.gameId ? gameIdField(item.gameId) : null;
-  const isGiftCard = item?.kind === "recharge" && item.group === "Gift cards";
+  const isGiftCard = item?.kind === "recharge" && isGiftCardGroup(item.group ?? "");
   const districts = useMemo(() => districtsFor(province), [province]);
   const bairros = useMemo(() => bairrosFor(province, district), [province, district]);
 
@@ -455,7 +455,7 @@ export function Checkout({
               <div className="space-y-4 p-4 sm:p-5">
                 {/* Resumo do pedido */}
                 <section className="overflow-hidden rounded-xl border border-border bg-surface">
-                  <div className="flex items-start gap-3 p-4">
+                  <div className="flex flex-wrap items-start gap-3 p-4">
                     <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-lg border border-border bg-background">
                       {previewImage ? (
                         <img src={previewImage} alt="" className="size-full object-cover" />
@@ -466,7 +466,7 @@ export function Checkout({
                       )}
                     </span>
 
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 basis-36">
                       <p className="truncate font-display text-sm font-semibold">{itemName}</p>
                       <p className="mt-0.5 truncate text-xs text-muted-foreground">
                         {item.subtitle ?? item.detail ?? item.kind}
@@ -474,13 +474,18 @@ export function Checkout({
                       <p className="mt-1 font-mono text-sm font-semibold text-primary">
                         {formatMT(unitPrice)}
                         {item.kind !== "account" && (
-                          <span className="font-normal text-muted-foreground"> / unidade</span>
+                          <>
+                            {" "}
+                            <span className="whitespace-nowrap font-normal text-muted-foreground">
+                              / unidade
+                            </span>
+                          </>
                         )}
                       </p>
                     </div>
 
                     {item.kind !== "account" && (
-                      <div className="flex shrink-0 items-center gap-1 rounded-lg border border-border bg-background p-1">
+                      <div className="ml-auto flex shrink-0 items-center gap-1 rounded-lg border border-border bg-background p-1">
                         <button
                           type="button"
                           onClick={() => setQty((value) => Math.max(1, value - 1))}
@@ -765,7 +770,7 @@ export function Checkout({
                         onClick={() => setMethod(option)}
                         aria-pressed={method === option}
                         className={cn(
-                          "flex items-center gap-3 rounded-lg border p-3 text-left transition-all",
+                          "flex min-w-0 items-center gap-3 rounded-lg border p-3 text-left transition-all",
                           method === option
                             ? "border-primary bg-primary/6 ring-2 ring-primary/30"
                             : "border-border bg-background hover:border-primary/50",

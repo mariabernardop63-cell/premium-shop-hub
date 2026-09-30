@@ -118,6 +118,27 @@ export function SiteChrome({ children }: { children: ReactNode }) {
     return () => observer.disconnect();
   }, []);
 
+  // No topo da home, em ecrãs estreitos, o botão flutuante de chat caía mesmo
+  // por cima do "Comprar" do hero — o CTA principal ficava tapado. Ele some
+  // enquanto o visitante está no topo e aparece assim que desce.
+  const [fabHidden, setFabHidden] = useState(false);
+
+  useEffect(() => {
+    const update = () =>
+      setFabHidden(
+        location.pathname === "/" &&
+          window.matchMedia("(max-width: 767px)").matches &&
+          window.scrollY < 400,
+      );
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, [location.pathname]);
+
   const startAuth = (mode: AuthMode = "signin") => {
     pendingAction.current = null;
     setAuthMode(mode);
@@ -295,7 +316,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
                     key={item.to}
                     to={item.to}
                     aria-current={isActive(item.to) ? "page" : undefined}
-                    className={`flex flex-col items-center gap-0.5 rounded-md px-1 py-1.5 text-[11px] leading-none transition-colors ${
+                    className={`flex flex-col items-center gap-0.5 rounded-md px-1 py-2 text-[11px] leading-none transition-colors ${
                       isActive(item.to)
                         ? `${itemActive} px-0.5`
                         : "text-muted-foreground hover:bg-surface hover:text-foreground"
@@ -459,12 +480,13 @@ export function SiteChrome({ children }: { children: ReactNode }) {
           ecrã — mais um "tremor" gratuito.
         */}
         <div
-          className={`fixed bottom-5 right-4 z-40 transition-transform duration-300 ease-out ${
+          className={`fixed right-4 z-40 bottom-[max(1.25rem,env(safe-area-inset-bottom))] transition-[transform,opacity] duration-300 ease-out ${
             buyBar ? "translate-y-[-5.75rem] sm:translate-y-[-4.75rem]" : "translate-y-0"
-          }`}
+          } ${fabHidden ? "pointer-events-none opacity-0" : "opacity-100"}`}
         >
           <button
             onClick={() => openChat()}
+            aria-label="Falar no chat"
             className="inline-flex items-center gap-2.5 rounded-full bg-black px-4 py-3 text-sm font-semibold text-white shadow-lg transition-transform hover:-translate-y-0.5"
           >
             <MessageCircle size={17} />

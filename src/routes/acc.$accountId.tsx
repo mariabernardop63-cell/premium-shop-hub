@@ -1,7 +1,8 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { ArrowLeft, Calendar, Check, MapPin, Shield, Star, User } from "lucide-react";
+import { ArrowLeft, Calendar, Check, Hash, MapPin, Shield, Star, User } from "lucide-react";
 import { useEffect } from "react";
 import { BuyBar } from "@/components/buy-bar";
+import { Gallery } from "@/components/gallery";
 import { useChrome } from "@/components/chrome-context";
 import { useCatalog } from "@/components/catalog-provider";
 
@@ -58,6 +59,9 @@ function AccountDetails() {
     { icon: Shield, label: "Prime", value: account.prime },
     { icon: User, label: "Jogo", value: account.gameLabel },
     { icon: Check, label: "Estado", value: account.status },
+    ...(account.accountId.trim()
+      ? [{ icon: Hash, label: "ID da conta", value: account.accountId.trim() }]
+      : []),
   ];
 
   return (
@@ -72,30 +76,13 @@ function AccountDetails() {
 
         <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
           <section aria-label="Fotos da conta">
-            <div className="relative aspect-[16/10] overflow-hidden rounded-xl border border-border bg-surface-2">
-              <img
-                src={account.image}
-                alt={`${account.name}, print principal da conta ${account.gameLabel}`}
-                className="absolute inset-0 size-full object-cover"
-              />
-              <span className="absolute left-3 top-3 rounded-md bg-black/70 px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-white backdrop-blur">
-                {account.gameLabel}
-              </span>
-            </div>
-            <div className="mt-3 grid grid-cols-4 gap-3">
-              {account.gallery.map((photo, index) => (
-                <div
-                  key={`${photo}-${index}`}
-                  className="relative aspect-[4/3] overflow-hidden rounded-lg border border-border bg-surface"
-                >
-                  <img
-                    src={photo}
-                    alt={`${account.name}, foto ${index + 1}`}
-                    className="absolute inset-0 size-full object-cover"
-                  />
-                </div>
-              ))}
-            </div>
+            <Gallery
+              images={[account.image, ...account.gallery]}
+              alt={`${account.name}, fotos da conta ${account.gameLabel}`}
+              title={account.name}
+              badge={account.gameLabel}
+              frameClassName="aspect-[16/10]"
+            />
           </section>
 
           <section className="min-w-0">

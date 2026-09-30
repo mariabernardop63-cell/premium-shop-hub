@@ -19,7 +19,7 @@ const QUICK_REPLIES = [
   "Quero comprar diamantes",
   "Estado do meu pedido",
   "Vender a minha conta",
-  "Gift cards",
+  "Cartões-presente",
 ];
 
 const GREETING =

@@ -1,14 +1,14 @@
-import { Loader2, MessageCircle, ShieldCheck, X } from "lucide-react";
+import { Loader2, MessageCircle, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useChrome } from "@/components/chrome-context";
 import { makeReference, orderTimestamp } from "@/lib/checkout";
-import { createOrder, fetchUserOrders } from "@/lib/db";
+import { createOrder, fetchUserOrders, type AdminOrder } from "@/lib/db";
 
 /**
  * Fluxo "Vender conta":
  *   1. termos (só aparecem uma vez, depois de "Concordo" nunca mais);
- *   2. exigência de já ter feito pelo menos uma recarga (com atalho para "Mais vendidos");
+ *   2. exigência de uma recarga já confirmada pelo admin (pago/concluída);
  *   3. formulário da conta;
  *   4. confirmação — o pedido fica "pendente" até o admin verificar.
  */
@@ -16,6 +16,30 @@ import { createOrder, fetchUserOrders } from "@/lib/db";
 const TERMS_KEY = "alphagamer.sell.terms.v1";
 
 type Step = "terms" | "recharge" | "form" | "sending" | "done";
+
+type Gate = "checking" | "none" | "pending" | "rejected" | "approved" | "error";
+
+const CONFIRMED_STATUSES = ["pago", "concluido", "verificado"];
+
+const statusOf = (order: AdminOrder): string => (order.status ?? "pendente").toLowerCase();
+
+const rechargeGate = (orders: AdminOrder[] | null): Gate => {
+  if (!orders) return "error";
+  const recharges = orders.filter((order) => order.kind === "recarga");
+  if (recharges.length === 0) return "none";
+  if (recharges.some((order) => CONFIRMED_STATUSES.includes(statusOf(order)))) return "approved";
+  if (recharges.some((order) => statusOf(order) !== "recusado")) return "pending";
+  return "rejected";
+};
+
+const GATE_TITLE: Record<Gate, string> = {
+  checking: "A verificar a recarga…",
+  none: "Precisas de uma recarga",
+  pending: "Recarga por confirmar",
+  rejected: "Recarga recusada",
+  approved: "Recarga confirmada",
+  error: "Não foi possível verificar",
+};
 
 const GAMES = [
   { id: "free-fire", label: "Free Fire" },
@@ -54,8 +78,8 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
   const { requireAuth } = useChrome();
 
   const [step, setStep] = useState<Step>(() => (readTermsAccepted() ? "recharge" : "terms"));
-  const [checking, setChecking] = useState(true);
-  const [hasRecharge, setHasRecharge] = useState(false);
+  const [gate, setGate] = useState<Gate>("checking");
+  const [rechecking, setRechecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reference, setReference] = useState("");
   const [placedAt, setPlacedAt] = useState("");
@@ -75,26 +99,32 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  // Verifica se o vendedor já recarregou alguma vez — só as encomendas dele.
+  // Verifica se o utilizador já tem uma recarga aceite pelo admin.
   useEffect(() => {
     let alive = true;
     const userId = user?.id;
     if (!userId) {
-      setHasRecharge(false);
-      setChecking(false);
+      setGate("none");
       return () => {
         alive = false;
       };
     }
     void fetchUserOrders(userId).then((orders) => {
       if (!alive) return;
-      setHasRecharge((orders ?? []).some((order) => order.kind === "recarga"));
-      setChecking(false);
+      setGate(rechargeGate(orders));
     });
     return () => {
       alive = false;
     };
   }, [user?.id]);
+
+  const recheck = async () => {
+    if (!user?.id || rechecking) return;
+    setRechecking(true);
+    const orders = await fetchUserOrders(user.id);
+    setGate(rechargeGate(orders));
+    setRechecking(false);
+  };
 
   const acceptTerms = () => {
     writeTermsAccepted();
@@ -111,6 +141,16 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
 
     setStep("sending");
     setError(null);
+
+    setGate("checking");
+    const orders = await fetchUserOrders(user?.id ?? "");
+    const next = rechargeGate(orders);
+    setGate(next);
+    if (next !== "approved") {
+      setError(null);
+      setStep("recharge");
+      return;
+    }
 
     const gameLabel = GAMES.find((entry) => entry.id === game)?.label ?? "Conta de jogo";
     const ref = makeReference();
@@ -161,14 +201,31 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
   };
 
   const goto = (hash: string) => {
-    onClose();
     const id = hash.replace(/^#/, "");
+    onClose();
+
     const target = document.getElementById(id);
-    if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!target) {
+      // Numa outra página (ex.: detalhe de conta): manda para a home com o hash e
+      // deixa o browser fazer o scroll inicial.
+      window.location.assign(`/#${id}`);
       return;
     }
-    window.location.assign(`/#${id}`);
+
+    // O Radix mantém `overflow: hidden` no <body> durante o fecho do diálogo: um
+    // scroll lançado a esse instante é anulado e o botão parecia não fazer nada.
+    // Espera o body ficar livre (máx. ~0.5 s) antes de rolar.
+    let tries = 0;
+    const attempt = () => {
+      const style = window.getComputedStyle(document.body);
+      const locked = style.overflow === "hidden" || style.overflowY === "hidden";
+      if (!locked || tries++ >= 30) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+      window.requestAnimationFrame(attempt);
+    };
+    window.requestAnimationFrame(attempt);
   };
 
   return (
@@ -192,7 +249,7 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
             </p>
             <h2 className="mt-0.5 font-display text-lg font-semibold">
               {step === "terms" && "Termos da venda"}
-              {step === "recharge" && "Precisas de uma recarga"}
+              {step === "recharge" && GATE_TITLE[gate]}
               {step === "form" && "Dados da conta"}
               {step === "sending" && "A enviar…"}
               {step === "done" && "Pedido enviado"}
@@ -261,29 +318,46 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
         {/* -------------------------------------------------------- recarga */}
         {step === "recharge" && (
           <div className="mt-4 space-y-3">
-            {checking ? (
+            {gate === "checking" && (
               <div className="flex items-center justify-center gap-2 rounded-xl border border-border bg-background px-4 py-6 text-sm text-muted-foreground">
-                <Loader2 size={15} className="animate-spin" /> A verificar o teu histórico…
+                <Loader2 size={15} className="animate-spin" /> A verificar o teu histórico de
+                recargas…
               </div>
-            ) : hasRecharge ? (
+            )}
+
+            {gate === "approved" && (
               <>
-                <div className="rounded-xl border border-[#0f9d58]/35 bg-[#0f9d58]/10 p-3.5 text-sm text-[#0f9d58]">
-                  Tens pelo menos uma recarga feita — podes avançar para o formulário.
+                <div className="rounded-xl border border-[#0f9d58]/45 bg-[#0f9d58]/15 p-4 text-sm font-medium leading-relaxed text-[#4ade80]">
+                  <span className="font-display block text-[15px] font-semibold">
+                    Recarga confirmada
+                  </span>
+                  <span className="mt-1 block">
+                    A equipa marcou a tua recarga como paga/concluída — já podes vender contas.
+                  </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setStep("form")}
                   className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
                 >
-                  Continuar
+                  Continuar para o formulário
                 </button>
               </>
-            ) : (
+            )}
+
+            {gate === "none" && (
               <>
-                <div className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-3.5 text-sm leading-relaxed text-amber-700">
-                  Para vender, a tua conta precisa de ter feito{" "}
-                  <strong>pelo menos uma recarga</strong>. É a nossa forma de garantir vendedores
-                  reais na plataforma.
+                <div className="rounded-xl border border-amber-400/55 bg-amber-400/15 p-4 text-sm font-medium leading-relaxed text-amber-200">
+                  <span className="font-display block text-[15px] font-semibold text-amber-100">
+                    Ainda não tens nenhuma recarga
+                  </span>
+                  <span className="mt-1.5 block">
+                    Para vender, a tua conta precisa de ter feito{" "}
+                    <strong className="font-semibold text-amber-100">pelo menos uma recarga</strong>{" "}
+                    e de ela estar{" "}
+                    <strong className="font-semibold text-amber-100">confirmada</strong> pela
+                    equipa. É a nossa forma de garantir vendedores reais na plataforma.
+                  </span>
                 </div>
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Vai a <strong className="text-foreground">Mais vendidos</strong>, escolhe um
@@ -300,6 +374,124 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
                   type="button"
                   onClick={onClose}
                   className="h-10 w-full rounded-md border border-border text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  Agora não
+                </button>
+              </>
+            )}
+
+            {gate === "pending" && (
+              <>
+                <div className="rounded-xl border border-amber-400/55 bg-amber-400/15 p-4 text-sm font-medium leading-relaxed text-amber-200">
+                  <span className="font-display block text-[15px] font-semibold text-amber-100">
+                    A tua recarga ainda não foi confirmada
+                  </span>
+                  <span className="mt-1.5 block">
+                    Já tens uma recarga pedida, mas a equipa ainda não a marcou como{" "}
+                    <strong className="font-semibold text-amber-100">paga</strong> ou{" "}
+                    <strong className="font-semibold text-amber-100">concluída</strong>. Até lá não
+                    é possível enviar contas para venda.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void recheck()}
+                  disabled={rechecking}
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-55"
+                >
+                  {rechecking ? (
+                    <>
+                      <Loader2 size={15} className="animate-spin" /> A verificar…
+                    </>
+                  ) : (
+                    <>
+                      <RefreshCw size={15} /> Já foi confirmada — verificar
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => goto("#produtos")}
+                  className="h-10 w-full rounded-md border border-border text-sm font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+                >
+                  Fazer nova recarga
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-10 w-full rounded-md text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  Agora não
+                </button>
+              </>
+            )}
+
+            {gate === "rejected" && (
+              <>
+                <div className="rounded-xl border border-red-400/55 bg-red-400/15 p-4 text-sm font-medium leading-relaxed text-red-200">
+                  <span className="font-display block text-[15px] font-semibold text-red-100">
+                    A tua recarga foi recusada
+                  </span>
+                  <span className="mt-1.5 block">
+                    A equipa não aprovou a recarga anterior, por isso a tua conta continua bloqueada
+                    para vendas. Faz uma nova recarga e, quando ela for confirmada, podes vender.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => goto("#produtos")}
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                >
+                  Ativar nova recarga
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void recheck()}
+                  disabled={rechecking}
+                  className="h-10 w-full rounded-md border border-border text-sm font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground disabled:opacity-55"
+                >
+                  {rechecking ? "A verificar…" : "Verificar novamente"}
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-10 w-full rounded-md text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  Agora não
+                </button>
+              </>
+            )}
+
+            {gate === "error" && (
+              <>
+                <div className="rounded-xl border border-red-400/55 bg-red-400/15 p-4 text-sm font-medium leading-relaxed text-red-200">
+                  <span className="font-display block text-[15px] font-semibold text-red-100">
+                    Não foi possível confirmar a recarga
+                  </span>
+                  <span className="mt-1.5 block">
+                    Sem confirmar o estado da tua recarga não é possível avançar. Tenta novamente.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void recheck()}
+                  disabled={rechecking}
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-55"
+                >
+                  {rechecking ? (
+                    <>
+                      <Loader2 size={15} className="animate-spin" /> A verificar…
+                    </>
+                  ) : (
+                    <>
+                      <RefreshCw size={15} /> Tentar novamente
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-10 w-full rounded-md text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
                 >
                   Agora não
                 </button>

@@ -42,11 +42,11 @@ export const GAME_ID_FIELDS: Record<string, GameIdRequirement> = {
   roblox: null,
 };
 
-/** Gift cards não pedem ID de jogo: o código é entregue ao próprio cliente. */
+/** Cartões-presente não pedem ID de jogo: o código é entregue ao próprio cliente. */
 export function gameIdField(gameId: string): GameIdRequirement {
   return GAME_ID_FIELDS[gameId] ?? null;
 }
 
 export function isGiftCard(group: string): boolean {
-  return group === "Gift cards";
+  return group === "Cartões-presente";
 }

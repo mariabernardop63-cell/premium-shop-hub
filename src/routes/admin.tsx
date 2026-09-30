@@ -562,6 +562,7 @@ function AdminApp({ onLock }: { onLock: () => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [tick, setTick] = useState(0);
   const [loading, setLoading] = useState(true);
+  const requestRef = useRef(0);
   const [state, setState] = useState<{
     profiles: ProfileAccount[] | null;
     orders: AdminOrder[] | null;
@@ -579,6 +580,7 @@ function AdminApp({ onLock }: { onLock: () => void }) {
   });
 
   useEffect(() => {
+    const request = ++requestRef.current;
     let alive = true;
     Promise.all([
       fetchProfiles(),
@@ -588,7 +590,9 @@ function AdminApp({ onLock }: { onLock: () => void }) {
       fetchAccounts(),
       fetchSupportSessions(),
     ]).then(([profiles, orders, notes, products, accounts, sessions]) => {
-      if (!alive) return;
+      // Respostas velhas ficam de fora: um fetch lento não pode repor contas que
+      // já foram apagadas enquanto este pedido ainda andava a caminho.
+      if (!alive || requestRef.current !== request) return;
       setState({ profiles, orders, notes, products, accounts, sessions });
       setLoading(false);
     });
@@ -2325,6 +2329,7 @@ function GalleryField({
 type EditableAccount = {
   id: string;
   name: string;
+  accountId: string;
   game: string;
   level: string;
   created: string;
@@ -2345,6 +2350,7 @@ type EditableAccount = {
 const emptyAccount = (): EditableAccount => ({
   id: `acc-${Date.now()}`,
   name: "",
+  accountId: "",
   game: "Free Fire",
   level: "",
   created: "",
@@ -2384,6 +2390,7 @@ const splitLines = (value: string) =>
 const accountFromRow = (row: AccountRow): EditableAccount => ({
   id: row.id,
   name: row.name,
+  accountId: row.account_id ?? "",
   game: row.game_label || gameLabelOf(row.game),
   level: row.level ? String(row.level) : "",
   created: row.created_year ? String(row.created_year) : "",
@@ -2406,6 +2413,7 @@ const accountToRow = (draft: EditableAccount, position: number): AccountRow => (
   name: draft.name.trim(),
   game: GAME_SLUGS[draft.game] ?? "free-fire",
   game_label: draft.game,
+  account_id: draft.accountId.trim(),
   level: Number(draft.level) || 0,
   created_year: Number(draft.created) || 0,
   region: draft.region.trim(),
@@ -2787,14 +2795,24 @@ function AccountsPanel() {
               </div>
 
               <div className="max-h-[70vh] space-y-3 overflow-y-auto p-4">
-                <Field label="Nome da conta">
-                  <input
-                    value={draft.name}
-                    onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-                    placeholder="ACC 1111"
-                    className={fieldClass}
-                  />
-                </Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Nome da conta">
+                    <input
+                      value={draft.name}
+                      onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                      placeholder="ACC 1111"
+                      className={fieldClass}
+                    />
+                  </Field>
+                  <Field label="ID da conta" hint="Aparece no detalhe da ACC">
+                    <input
+                      value={draft.accountId}
+                      onChange={(event) => setDraft({ ...draft, accountId: event.target.value })}
+                      placeholder="123456789"
+                      className={fieldClass}
+                    />
+                  </Field>
+                </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <Field label="Jogo">

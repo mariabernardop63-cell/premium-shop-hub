@@ -2,6 +2,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { ArrowLeft, Check, Truck } from "lucide-react";
 import { useEffect } from "react";
 import { BuyBar } from "@/components/buy-bar";
+import { Gallery } from "@/components/gallery";
 import { ProductPhoto } from "@/components/product-photo";
 import { useChrome } from "@/components/chrome-context";
 import { useCatalog } from "@/components/catalog-provider";
@@ -48,8 +49,6 @@ function ProductDetails() {
     );
   }
 
-  const photos = phone.gallery ?? [];
-
   return (
     <>
       <div className="mx-auto w-full max-w-6xl px-4 py-8 pb-32 sm:px-6 sm:py-10 sm:pb-28">
@@ -62,21 +61,13 @@ function ProductDetails() {
 
         <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
           <section aria-label="Fotos do produto">
-            <div className="relative aspect-square overflow-hidden rounded-xl border border-border bg-surface-2">
-              <ProductPhoto src={phone.image} alt={`${phone.name}, telemóvel à venda`} />
-            </div>
-            {photos.length > 0 && (
-              <div className="mt-3 grid grid-cols-4 gap-3">
-                {photos.map((photo, index) => (
-                  <div
-                    key={`${photo}-${index}`}
-                    className="relative aspect-[4/3] overflow-hidden rounded-lg border border-border bg-surface"
-                  >
-                    <ProductPhoto src={photo} alt={`${phone.name}, vista ${index + 2}`} />
-                  </div>
-                ))}
-              </div>
-            )}
+            <Gallery
+              images={[phone.image, ...(phone.gallery ?? [])]}
+              alt={`${phone.name}, telemóvel à venda`}
+              title={phone.name}
+              frameClassName="aspect-square"
+              renderImage={(src, imageAlt) => <ProductPhoto src={src} alt={imageAlt} />}
+            />
           </section>
 
           <section className="min-w-0">

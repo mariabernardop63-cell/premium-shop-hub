@@ -29,6 +29,7 @@ export type AccountRow = {
   name: string;
   game: string;
   game_label: string;
+  account_id: string;
   level: number;
   created_year: number;
   region: string;
@@ -232,6 +233,7 @@ export const rowToAccount = (row: AccountRow): Account => ({
   name: row.name,
   game: row.game,
   gameLabel: row.game_label,
+  accountId: row.account_id ?? "",
   level: Number(row.level) || 0,
   created: Number(row.created_year) || 0,
   region: row.region,
@@ -279,7 +281,15 @@ export async function removeProduct(id: string): Promise<DbResult> {
 export async function saveAccount(row: AccountRow): Promise<DbResult> {
   try {
     const { error } = await publicSupabase.from("accounts").upsert(row, { onConflict: "id" });
-    if (error) return { ok: false, error: message(error) };
+    if (error) {
+      const text = message(error);
+      return {
+        ok: false,
+        error: text.includes("account_id")
+          ? 'Falta a coluna "account_id" — corre o schema.sql no SQL Editor do Supabase e tenta de novo.'
+          : text,
+      };
+    }
     return { ok: true };
   } catch (error) {
     return { ok: false, error: message(error) };

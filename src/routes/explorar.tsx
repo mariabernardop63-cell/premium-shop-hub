@@ -2,7 +2,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useChrome } from "@/components/chrome-context";
-import { games, gameFlag, packagesByPage } from "@/lib/catalog";
+import { PackageLabel } from "@/components/package-label";
+import { games, packagesByPage } from "@/lib/catalog";
 
 export const Route = createFileRoute("/explorar")({
   head: () => ({
@@ -105,9 +106,7 @@ function ExplorarContent() {
             className="flex flex-col rounded-lg border border-border bg-surface p-5 transition-colors hover:border-primary/60"
           >
             <div className="flex items-start justify-between gap-3">
-              <span className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
-                {gameFlag(item.game) ? `${gameFlag(item.game)} ${item.group}` : item.group}
-              </span>
+              <PackageLabel pkg={item} />
               <span className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-2 text-accent">
                 <Icon size={17} aria-hidden="true" />
               </span>

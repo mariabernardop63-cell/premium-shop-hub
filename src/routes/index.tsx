@@ -1,11 +1,14 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { ArrowRight, Coins, Gem, Gift } from "lucide-react";
 import { FeaturedAccounts } from "@/components/featured-accounts";
+import { HeroDiamond } from "@/components/hero-diamond";
+import { HeroOffers } from "@/components/hero-offers";
 import { ProductPhoto } from "@/components/product-photo";
 import { SellAccountButton } from "@/components/sell-account";
 import { useChrome } from "@/components/chrome-context";
 import { useCatalog } from "@/components/catalog-provider";
-import { games, gameFlag, packages, phoneCardImage } from "@/lib/catalog";
+import { PackageLabel } from "@/components/package-label";
+import { games, packages, phoneCardImage } from "@/lib/catalog";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -39,14 +42,14 @@ const homeCategories = games
         : id === "free-fire-br"
           ? "Servidor brasileiro"
           : id === "efootball"
-            ? "Coins via LDSHOP · iOS"
+            ? "Coins para iOS"
             : "Robux e gift cards",
     cls: logoClass ?? "h-10",
     flag: flag ?? "",
     game: id,
   }));
 
-const featuredIds = ["ff-100", "ffbr-100", "ff-530", "pubg-60", "pubg-300", "rbx-10"];
+const featuredIds = ["ff-100", "ff-210", "ff-530", "ef-300", "ef-550", "ff-weekly-lite"];
 const featuredProducts = featuredIds
   .map((id) => packages.find((item) => item.id === id))
   .filter((item): item is NonNullable<typeof item> => Boolean(item));
@@ -66,7 +69,7 @@ function HomeContent() {
     <>
       <section
         id="inicio"
-        className="relative isolate flex min-h-[620px] scroll-mt-28 items-end overflow-hidden bg-background sm:min-h-[680px] md:scroll-mt-16"
+        className="relative isolate flex min-h-[560px] scroll-mt-28 items-center overflow-hidden bg-background sm:min-h-[600px] md:scroll-mt-16 md:items-end md:min-h-[680px]"
       >
         <div aria-hidden="true" className="absolute inset-0">
           <img
@@ -77,16 +80,19 @@ function HomeContent() {
           <div className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(9,10,15,0.05)_0%,rgba(9,10,15,0.45)_14%,rgba(9,10,15,0.9)_26%,rgba(9,10,15,0.99)_34%,rgba(9,10,15,1)_55%)] md:hidden" />
           <div className="absolute inset-0 hidden bg-[linear-gradient(to_right,rgba(9,10,15,0.98)_0%,rgba(9,10,15,0.96)_45%,rgba(9,10,15,0.86)_58%,rgba(9,10,15,0.5)_78%,rgba(9,10,15,0.3)_100%)] md:block" />
         </div>
-        <div className="relative z-10 mx-auto w-full max-w-6xl px-4 pb-16 pt-28 sm:px-6 sm:pb-20">
+        <div className="relative z-10 mx-auto w-full max-w-6xl px-4 pb-12 pt-24 sm:px-6 md:pb-20 md:pt-28">
           <div className="animate-rise max-w-3xl">
-            <h1 className="text-balance font-display text-4xl font-bold leading-[1.02] sm:text-5xl lg:text-7xl">
-              O teu universo gamer começa na <span className="text-primary">AlphaGamer.</span>
-            </h1>
-            <p className="mt-5 max-w-[48ch] text-base text-hero-muted sm:text-lg">
+            <div className="flex items-center justify-center gap-2.5 md:justify-start md:gap-5">
+              <h1 className="max-w-[14ch] text-balance text-center font-display text-4xl font-bold leading-[1.02] sm:text-5xl md:max-w-3xl md:text-left lg:text-7xl">
+                O teu universo gamer começa na <span className="text-primary">AlphaGamer.</span>
+              </h1>
+              <HeroDiamond className="size-[4rem] min-[340px]:size-[4.5rem] md:hidden" />
+            </div>
+            <p className="mt-5 hidden max-w-[48ch] text-base text-hero-muted sm:text-lg md:block">
               Recargas, gift cards e contas de Free Fire com compra protegida e suporte que responde
               de verdade.
             </p>
-            <div className="mt-7 flex flex-wrap gap-3">
+            <div className="mt-7 hidden flex-wrap gap-3 md:flex">
               <button
                 onClick={() => scrollTo("produtos")}
                 className="inline-flex items-center gap-2 rounded-md bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
@@ -100,11 +106,12 @@ function HomeContent() {
                 Falar no chat
               </button>
             </div>
-            <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 font-mono text-xs text-hero-muted">
+            <div className="mt-8 hidden flex-wrap gap-x-6 gap-y-2 font-mono text-xs text-hero-muted md:flex">
               <span>Compra protegida</span>
               <span>Atendimento online</span>
               <span>Entrega digital</span>
             </div>
+            <HeroOffers />
           </div>
         </div>
       </section>
@@ -165,11 +172,7 @@ function HomeContent() {
                 className="rounded-lg border border-border bg-surface p-5 transition-colors hover:border-primary/60"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <span className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
-                    {gameFlag(product.game)
-                      ? `${gameFlag(product.game)} ${product.group}`
-                      : product.group}
-                  </span>
+                  <PackageLabel pkg={product} />
                   <span className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-2 text-accent">
                     <Icon size={17} aria-hidden="true" />
                   </span>
@@ -220,14 +223,14 @@ function HomeContent() {
               avaliação, encontramos compradores e acompanhamos a negociação para reduzir burlas e
               tornar cada etapa mais segura.
             </p>
-            <div className="mt-7 flex flex-wrap gap-3">
+            <div className="mt-6 flex flex-wrap gap-2.5">
               <Link
                 to="/acc"
-                className="rounded-md bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
               >
                 Comprar conta
               </Link>
-              <SellAccountButton className="rounded-md border border-hero-border bg-hero-surface px-5 py-3 text-sm font-medium backdrop-blur transition-colors hover:bg-surface-2" />
+              <SellAccountButton className="inline-flex h-10 items-center justify-center rounded-md border border-hero-border bg-hero-surface px-4 text-sm font-medium backdrop-blur transition-colors hover:bg-surface-2" />
             </div>
             <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 font-mono text-xs text-hero-muted">
               <span>Compra protegida</span>
