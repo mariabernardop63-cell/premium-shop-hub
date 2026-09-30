@@ -8,16 +8,6 @@ import type { OrderRow, ProfileRow } from "@/lib/supabase";
 
 export type AuthResult = { ok: boolean; error?: string; needsCode?: boolean };
 
-/**
- * Modo de testes: o Supabase do projecto ainda não envia emails (SMTP próprio
- * por configurar), pelo que nenhum código chega a caixa. Aqui o código real é
- * tentado primeiro; se falhar e já existir sessão (conta criada a sério no
- * signUp), qualquer código de 6 dígitos é aceite. Basta desligar "Confirm
- * email" no Supabase (Authentication → Sign In / Up) para o signUp devolver
- * sessão de imediato.
- */
-const OTP_TEST_MODE = true;
-
 type AuthContextValue = {
   user: User | null;
   profile: ProfileRow | null;
@@ -195,22 +185,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!error && data.session) {
           await loadAccount(data.user ?? null);
           return { ok: true };
-        }
-        if (OTP_TEST_MODE) {
-          // Código real inválido: aceita qualquer código se a conta já existe
-          // e a sessão foi criada (registo a sério) — testes sem SMTP.
-          const { data: current } = await supabase.auth.getSession();
-          if (current.session) {
-            await loadAccount(current.session.user);
-            return { ok: true };
-          }
-          return {
-            ok: false,
-            error:
-              type === "signup"
-                ? "Conta criada, mas ainda sem sessão. Confirma o email pelo link que te enviamos (ou desliga “Confirm email” no Supabase) e tenta de novo."
-                : "Sem sessão de recuperação. Abre o link de recuperação que te enviamos (modo testes) ou configura o SMTP do Supabase.",
-          };
         }
         return { ok: false, error: authErrorMessage(error) };
       },

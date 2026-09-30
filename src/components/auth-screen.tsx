@@ -164,12 +164,14 @@ export function AuthScreen({
     setPurpose("signup");
     setCode("");
     setNotice("");
+    if (result.needsCode === false) {
+      // O Supabase já devolveu sessão no registo (confirmação de email
+      // desligada): não há código a pedir, entra directamente.
+      finish("Conta criada");
+      return;
+    }
     switchView("otp");
-    setNotice(
-      result.needsCode === false
-        ? "Conta criada! Introduz qualquer código de 6 dígitos (modo testes) para entrares."
-        : `Enviamos um código de 6 dígitos para ${email.trim()}.`,
-    );
+    setNotice(`Enviamos um código de 6 dígitos para ${email.trim()}.`);
   };
 
   const handleVerify = async (event: React.FormEvent) => {
@@ -769,12 +771,7 @@ export function AuthScreen({
                       </div>
 
                       <p className="text-xs leading-relaxed text-muted-foreground">
-                        {auth.user ? (
-                          <span className="font-medium text-accent">
-                            Modo testes: a tua conta já está criada — qualquer código de 6 dígitos
-                            serve para entrares.
-                          </span>
-                        ) : purpose === "signup" ? (
+                        {purpose === "signup" ? (
                           <>
                             Não viste o código? O email traz também um{" "}
                             <span className="font-medium text-foreground">link de confirmação</span>{" "}
