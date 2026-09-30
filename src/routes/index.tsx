@@ -2,9 +2,10 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { ArrowRight, Coins, Gem, Gift } from "lucide-react";
 import { FeaturedAccounts } from "@/components/featured-accounts";
 import { ProductPhoto } from "@/components/product-photo";
+import { SellAccountButton } from "@/components/sell-account";
 import { useChrome } from "@/components/chrome-context";
 import { useCatalog } from "@/components/catalog-provider";
-import { games, packages, phoneCardImage } from "@/lib/catalog";
+import { games, gameFlag, packages, phoneCardImage } from "@/lib/catalog";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -27,24 +28,25 @@ export const Route = createFileRoute("/")({
 });
 
 const homeCategories = games
-  .filter((game) => game.id !== "tudo")
+  .filter((game) => game.id !== "tudo" && game.id !== "pubg")
   .slice(0, 4)
-  .map(({ logo, name, id, logoClass }) => ({
+  .map(({ logo, name, id, logoClass, flag }) => ({
     logo: logo ?? "/garena-g.png",
     label: name,
     detail:
       id === "free-fire"
         ? "Região Africana"
-        : id === "roblox"
-          ? "Robux e gift cards"
+        : id === "free-fire-br"
+          ? "Servidor brasileiro"
           : id === "efootball"
-            ? "eFootball Coins"
-            : "UC e pacotes",
+            ? "Coins via LDSHOP · iOS"
+            : "Robux e gift cards",
     cls: logoClass ?? "h-10",
+    flag: flag ?? "",
     game: id,
   }));
 
-const featuredIds = ["ff-100", "ff-210", "ff-1060", "pubg-60", "pubg-325", "rbx-100"];
+const featuredIds = ["ff-100", "ffbr-100", "ff-530", "pubg-60", "pubg-300", "rbx-10"];
 const featuredProducts = featuredIds
   .map((id) => packages.find((item) => item.id === id))
   .filter((item): item is NonNullable<typeof item> => Boolean(item));
@@ -119,13 +121,22 @@ function HomeContent() {
             </Link>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {homeCategories.map(({ logo, label, detail, cls, game }) => (
+            {homeCategories.map(({ logo, label, detail, cls, game, flag }) => (
               <Link
                 key={label}
                 to="/explorar"
                 search={{ game }}
-                className="rounded-lg border border-border bg-surface p-4 text-left transition-colors hover:border-primary/60"
+                className="relative rounded-lg border border-border bg-surface p-4 text-left transition-colors hover:border-primary/60"
               >
+                {flag ? (
+                  <span
+                    className="absolute right-3 top-3 text-lg leading-none"
+                    aria-hidden="true"
+                    title={label}
+                  >
+                    {flag}
+                  </span>
+                ) : null}
                 <span className="flex h-12 items-center">
                   <img
                     src={logo}
@@ -155,7 +166,9 @@ function HomeContent() {
               >
                 <div className="flex items-start justify-between gap-3">
                   <span className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
-                    {product.group}
+                    {gameFlag(product.game)
+                      ? `${gameFlag(product.game)} ${product.group}`
+                      : product.group}
                   </span>
                   <span className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-2 text-accent">
                     <Icon size={17} aria-hidden="true" />
@@ -214,15 +227,7 @@ function HomeContent() {
               >
                 Comprar conta
               </Link>
-              <button
-                type="button"
-                onClick={() =>
-                  openChat("Olá AlphaGamer! Quero vender a minha conta e preciso de uma avaliação.")
-                }
-                className="rounded-md border border-hero-border bg-hero-surface px-5 py-3 text-sm font-medium backdrop-blur transition-colors hover:bg-surface-2"
-              >
-                Vender conta
-              </button>
+              <SellAccountButton className="rounded-md border border-hero-border bg-hero-surface px-5 py-3 text-sm font-medium backdrop-blur transition-colors hover:bg-surface-2" />
             </div>
             <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 font-mono text-xs text-hero-muted">
               <span>Compra protegida</span>

@@ -70,6 +70,11 @@ create trigger on_auth_user_email_changed
   when (old.email is distinct from new.email)
   execute function public.sync_profile_email();
 
+-- RLS activa: sem isto o Supabase deixa a tabela aberta a qualquer visitante,
+-- mesmo existindo políticas (o profile.sql já o faz, mas o schema.sql é o ficheiro
+-- que o painel manda correr).
+alter table public.profiles enable row level security;
+
 drop policy if exists "profiles_select_all" on public.profiles;
 create policy "profiles_select_all"
   on public.profiles for select
@@ -114,6 +119,8 @@ alter table public.orders alter column status set default 'pendente';
 create index if not exists orders_created_idx on public.orders (created_at desc);
 create index if not exists orders_ref_idx on public.orders (ref);
 create index if not exists orders_kind_idx on public.orders (kind);
+
+alter table public.orders enable row level security;
 
 drop policy if exists "orders_select_all" on public.orders;
 create policy "orders_select_all"
@@ -245,6 +252,37 @@ drop trigger if exists notes_touch_updated_at on public.notes;
 create trigger notes_touch_updated_at
   before update on public.notes
   for each row execute function public.touch_updated_at();
+
+-- Notas: o painel admin guarda o conteúdo cifrado (AES-GCM) no cliente — mesmo
+-- com a política "open", a base de dados só contém texto ilegível sem a chave.
+
+create table if not exists public.settings (
+  id text primary key,
+  value jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.settings enable row level security;
+
+drop policy if exists "settings_all" on public.settings;
+create policy "settings_all"
+  on public.settings for all
+  using (true)
+  with check (true);
+
+drop trigger if exists settings_touch_updated_at on public.settings;
+create trigger settings_touch_updated_at
+  before update on public.settings
+  for each row execute function public.touch_updated_at();
+
+-- Números de pagamento por omissão; editáveis no painel (aba Pagamentos).
+insert into public.settings (id, value)
+values (
+  'payment',
+  '{"mpesaNumber":"+258 888 888 888","mpesaHolder":"YINA JOAO","emolaNumber":"+258 888 888 888","emolaHolder":"YINA JOAO"}'::jsonb
+)
+on conflict (id) do nothing;
 
 create table if not exists public.chat_messages (
   id uuid primary key default gen_random_uuid(),

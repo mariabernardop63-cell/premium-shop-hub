@@ -45,6 +45,7 @@ import {
   useState,
 } from "react";
 import { WhatsAppIcon } from "@/components/brand-icons";
+import { methodLogo } from "@/lib/checkout";
 import { useCatalog } from "@/components/catalog-provider";
 import {
   fetchAccounts,
@@ -76,7 +77,22 @@ import {
   type SupportMessageRow,
   type SupportSessionRow,
 } from "@/lib/chat";
+import {
+  decryptSecret,
+  endAdminSession,
+  encryptSecret,
+  isEncryptedValue,
+  restoreAdminSession,
+  verifyAdminIdentity,
+  verifyAdminSecondFactor,
+} from "@/lib/admin-auth";
 import { formatMT, parseMT } from "@/lib/format";
+import {
+  DEFAULT_PAYMENT_SETTINGS,
+  fetchPaymentSettings,
+  savePaymentSettings,
+  type PaymentSettings,
+} from "@/lib/settings";
 import { uploadCatalogImage } from "@/lib/media";
 import { useSteadyFlag } from "@/lib/use-steady-flag";
 import { cn } from "@/lib/utils";
@@ -88,12 +104,10 @@ export const Route = createFileRoute("/admin")({
   component: AdminPage,
 });
 
-const ADMIN_PASSWORD = "12345678";
-
 /* ------------------------------------------------------------------ dados */
 
-type OrderKind = "produto" | "recarga" | "acc";
-type OrderStatus = "pago" | "pendente" | "enviado";
+type OrderKind = "produto" | "recarga" | "acc" | "venda";
+type OrderStatus = "pago" | "pendente" | "enviado" | "concluido" | "verificado" | "recusado";
 
 type OrderView = {
   id: string;
@@ -129,10 +143,16 @@ function useAdminData(): AdminData {
 }
 
 const kindOf = (raw: string | null | undefined): OrderKind =>
-  raw === "produto" ? "produto" : raw === "recarga" ? "recarga" : "acc";
+  raw === "produto" ? "produto" : raw === "recarga" ? "recarga" : raw === "venda" ? "venda" : "acc";
 
 const statusOf = (raw: string | null | undefined): OrderStatus =>
-  raw === "pago" || raw === "enviado" ? raw : "pendente";
+  raw === "pago" ||
+  raw === "enviado" ||
+  raw === "concluido" ||
+  raw === "verificado" ||
+  raw === "recusado"
+    ? raw
+    : "pendente";
 
 const formatDate = (iso: string) => {
   const date = new Date(iso);
@@ -191,6 +211,17 @@ const formatPhone = (value: string | null | undefined) => {
   return `+258 ${local.slice(0, 2)} ${local.slice(2, 5)} ${local.slice(5)}`;
 };
 
+/** Só abre comprovativos em http(s): recusa javascript:, data: e afins. */
+const safeHttpUrl = (value: string | null | undefined): string | null => {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+};
+
 const TABLE_LABEL: Record<string, string> = {
   profiles: "perfis (utilizadores)",
   orders: "compras",
@@ -233,25 +264,81 @@ const fieldClass =
 
 function AdminPage() {
   const [unlocked, setUnlocked] = useState(false);
-  return unlocked ? <AdminApp /> : <AdminGate onUnlock={() => setUnlocked(true)} />;
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    void restoreAdminSession().then((ok) => {
+      if (!alive) return;
+      if (ok) setUnlocked(true);
+      setChecking(false);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const lock = useCallback(() => {
+    endAdminSession();
+    setUnlocked(false);
+  }, []);
+
+  if (checking) {
+    return (
+      <div className="grid min-h-dvh place-items-center bg-background">
+        <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
+          <Loader2 size={16} className="animate-spin" /> A verificar sessão…
+        </span>
+      </div>
+    );
+  }
+
+  return unlocked ? <AdminApp onLock={lock} /> : <AdminGate onUnlock={() => setUnlocked(true)} />;
 }
 
 function AdminGate({ onUnlock }: { onUnlock: () => void }) {
-  const [value, setValue] = useState("");
+  const [step, setStep] = useState<1 | 2>(1);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const [shake, setShake] = useState(0);
 
-  const submit = (event: React.FormEvent) => {
-    event.preventDefault();
-    if (value === ADMIN_PASSWORD) {
-      setError("");
-      onUnlock();
-      return;
-    }
-    setError("Password incorreta. Tenta novamente.");
+  const fail = (message: string) => {
+    setError(message);
     setShake((n) => n + 1);
   };
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (step === 1) {
+        const result = await verifyAdminIdentity(email, password);
+        if (!result.ok) {
+          fail(result.error ?? "Credenciais incorrectas.");
+          return;
+        }
+        setStep(2);
+        setCode("");
+        return;
+      }
+      const result = await verifyAdminSecondFactor(code);
+      if (!result.ok) {
+        fail(result.error ?? "Código incorrecto.");
+        return;
+      }
+      onUnlock();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const busyLabel = busy ? (step === 1 ? "A verificar…" : "A validar…") : null;
 
   return (
     <div className="relative grid min-h-dvh place-items-center overflow-hidden bg-background px-4">
@@ -273,55 +360,154 @@ function AdminGate({ onUnlock }: { onUnlock: () => void }) {
             </span>
           </div>
 
-          <p className="mt-6 font-mono text-[11px] uppercase tracking-widest text-accent">
+          <div className="mt-5 flex items-center gap-2">
+            {([1, 2] as const).map((item) => (
+              <span key={item} className="flex items-center gap-2">
+                <span
+                  className={cn(
+                    "grid size-6 place-items-center rounded-full font-mono text-[11px] font-bold transition-colors",
+                    step >= item
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-surface-2 text-muted-foreground",
+                  )}
+                >
+                  {item}
+                </span>
+                {item === 1 && <span className="h-px w-6 bg-border" aria-hidden="true" />}
+              </span>
+            ))}
+            <span className="ml-1 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+              {step === 1 ? "identificação" : "código de segurança"}
+            </span>
+          </div>
+
+          <p className="mt-5 font-mono text-[11px] uppercase tracking-widest text-accent">
             Área reservada
           </p>
-          <h1 className="mt-1.5 font-display text-2xl font-bold">Administração</h1>
+          <h1 className="mt-1.5 font-display text-2xl font-bold">
+            {step === 1 ? "Administração" : "Segundo factor"}
+          </h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            Introduz a senha para entrares no painel.
+            {step === 1
+              ? "Etapa 1 de 2 — email e palavra passe do administrador."
+              : "Etapa 2 de 2 — introduz o código de segurança para concluir o acesso."}
           </p>
 
           <form onSubmit={submit} className="mt-6 space-y-3">
-            <div className="relative">
-              <Lock
-                size={16}
-                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                type={show ? "text" : "password"}
-                value={value}
-                onChange={(event) => setValue(event.target.value)}
-                autoFocus
-                aria-label="Senha de administração"
-                placeholder="Senha"
-                className="h-11 w-full rounded-md border border-input bg-background pl-10 pr-11 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
-              />
-              <button
-                type="button"
-                onClick={() => setShow((v) => !v)}
-                aria-label={show ? "Ocultar senha" : "Mostrar senha"}
-                className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {show ? <EyeOff size={16} /> : <Eye size={16} />}
-              </button>
-            </div>
+            {step === 1 ? (
+              <>
+                <div className="relative">
+                  <User
+                    size={16}
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    autoFocus
+                    autoComplete="username"
+                    aria-label="Email do administrador"
+                    placeholder="Email"
+                    className="h-11 w-full rounded-md border border-input bg-background pl-10 pr-3.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                  />
+                </div>
+
+                <div className="relative">
+                  <Lock
+                    size={16}
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type={show ? "text" : "password"}
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    autoComplete="current-password"
+                    aria-label="Palavra passe de administração"
+                    placeholder="Palavra passe"
+                    className="h-11 w-full rounded-md border border-input bg-background pl-10 pr-11 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShow((v) => !v)}
+                    aria-label={show ? "Ocultar palavra passe" : "Mostrar palavra passe"}
+                    className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    {show ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="relative">
+                <ShieldCheck
+                  size={16}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={code}
+                  onChange={(event) =>
+                    setCode(event.target.value.replace(/[^\d]/g, "").slice(0, 8))
+                  }
+                  autoFocus
+                  aria-label="Código de segurança"
+                  placeholder="Código de 6 dígitos"
+                  className="h-11 w-full rounded-md border border-input bg-background pl-10 pr-3.5 font-mono text-sm tracking-[0.4em] outline-none transition-colors placeholder:font-sans placeholder:tracking-normal placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                />
+              </div>
+            )}
 
             {error && <p className="text-xs font-medium text-destructive">{error}</p>}
 
             <button
               type="submit"
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+              disabled={busy}
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
             >
-              Entrar no painel
-              <ChevronRight size={16} />
+              {busy ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                  {busyLabel}
+                </>
+              ) : step === 1 ? (
+                <>
+                  Continuar
+                  <ChevronRight size={16} />
+                </>
+              ) : (
+                <>
+                  Entrar no painel
+                  <ChevronRight size={16} />
+                </>
+              )}
             </button>
+
+            {step === 2 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStep(1);
+                  setCode("");
+                  setError("");
+                }}
+                disabled={busy}
+                className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-border text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+              >
+                Voltar atrás
+              </button>
+            )}
           </form>
 
           <div className="mt-5 flex items-start gap-2 rounded-lg border border-border bg-background px-3 py-2.5">
             <ShieldCheck size={15} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
             <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Modo demonstração — a senha não é guardada nem enviada para lado nenhum.
+              Acesso em duas etapas. As credenciais ficam guardadas apenas como resumo criográfico —
+              nunca em texto claro no código.
             </p>
           </div>
         </div>
@@ -336,14 +522,25 @@ function AdminGate({ onUnlock }: { onUnlock: () => void }) {
 
 /* ------------------------------------------------------------------ shell */
 
-type Tab = "dashboard" | "users" | "orders" | "products" | "accounts" | "notes" | "messages";
+type Tab =
+  | "dashboard"
+  | "users"
+  | "orders"
+  | "sales"
+  | "products"
+  | "accounts"
+  | "payments"
+  | "notes"
+  | "messages";
 
 const TABS: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "users", label: "Utilizadores", icon: Users },
   { id: "orders", label: "Compras", icon: ShoppingBag },
+  { id: "sales", label: "Vendas", icon: TrendingUp },
   { id: "products", label: "Produtos", icon: Package },
   { id: "accounts", label: "ACC · Contas", icon: Boxes },
+  { id: "payments", label: "Pagamentos", icon: Wallet },
   { id: "messages", label: "Mensagens", icon: MessageSquare },
   { id: "notes", label: "Notas", icon: StickyNote },
 ];
@@ -359,7 +556,7 @@ const LIVE_TABLES = [
   "chat_messages",
 ] as const;
 
-function AdminApp() {
+function AdminApp({ onLock }: { onLock: () => void }) {
   const catalog = useCatalog();
   const [tab, setTab] = useState<Tab>("dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -503,6 +700,13 @@ function AdminApp() {
         >
           <LogOut size={14} /> Ver a loja
         </a>
+        <button
+          type="button"
+          onClick={onLock}
+          className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
+        >
+          <Lock size={14} /> Bloquear painel
+        </button>
       </div>
     </nav>
   );
@@ -580,6 +784,8 @@ function AdminApp() {
             {tab === "orders" && <OrdersPanel />}
             {tab === "products" && <ProductsPanel />}
             {tab === "accounts" && <AccountsPanel />}
+            {tab === "sales" && <SalesPanel />}
+            {tab === "payments" && <PaymentsPanel />}
             {tab === "messages" && <MessagesPanel />}
             {tab === "notes" && <NotesPanel />}
           </main>
@@ -640,7 +846,7 @@ function Dashboard() {
   const pending = views.filter((order) => order.status === "pendente").length;
 
   const byKind = useMemo(() => {
-    const counts: Record<OrderKind, number> = { produto: 0, recarga: 0, acc: 0 };
+    const counts: Record<OrderKind, number> = { produto: 0, recarga: 0, acc: 0, venda: 0 };
     for (const order of views) counts[order.kind] += 1;
     return counts;
   }, [views]);
@@ -974,12 +1180,25 @@ const KIND_LABEL: Record<OrderKind, string> = {
   produto: "Produto",
   recarga: "Recarga",
   acc: "ACC",
+  venda: "Venda",
+};
+
+const STATUS_LABEL: Record<OrderStatus, string> = {
+  pago: "pago",
+  pendente: "pendente",
+  enviado: "enviado",
+  concluido: "concluído",
+  verificado: "verificado",
+  recusado: "recusado",
 };
 
 const STATUS_STYLE: Record<OrderStatus, string> = {
   pago: "bg-[#0f9d58]/12 text-[#0f9d58]",
   pendente: "bg-amber-500/12 text-amber-600",
   enviado: "bg-primary/12 text-primary",
+  concluido: "bg-[#0f9d58]/12 text-[#0f9d58]",
+  verificado: "bg-sky-500/12 text-sky-600",
+  recusado: "bg-destructive/12 text-destructive",
 };
 
 function OrdersTable({
@@ -1032,7 +1251,7 @@ function OrdersTable({
                     STATUS_STYLE[order.status],
                   )}
                 >
-                  {order.status}
+                  {STATUS_LABEL[order.status]}
                 </span>
               </td>
               <td className="px-4 py-3 font-mono text-xs text-muted-foreground sm:px-5">
@@ -1080,6 +1299,7 @@ function OrderDetail({ order, onClose }: { order: OrderView; onClose: () => void
   };
 
   const phone = formatPhone(raw.buyer_phone);
+  const proofUrl = safeHttpUrl(raw.proof_image_url);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -1209,15 +1429,15 @@ function OrderDetail({ order, onClose }: { order: OrderView; onClose: () => void
               />
               <DetailRow label="Ficheiro" value={raw.proof_file_name} />
             </dl>
-            {raw.proof_image_url ? (
+            {proofUrl ? (
               <a
-                href={raw.proof_image_url}
+                href={proofUrl}
                 target="_blank"
-                rel="noreferrer"
+                rel="noreferrer noopener"
                 className="mt-3 block overflow-hidden rounded-lg border border-border"
               >
                 <img
-                  src={raw.proof_image_url}
+                  src={proofUrl}
                   alt="Comprovativo da transferência"
                   className="max-h-64 w-full object-contain bg-surface-2"
                 />
@@ -1235,20 +1455,32 @@ function OrderDetail({ order, onClose }: { order: OrderView; onClose: () => void
               A mudança é guardada de imediato na base de dados.
             </p>
             <div className="mt-3 grid grid-cols-3 gap-2">
-              {(["pendente", "pago", "enviado"] as OrderStatus[]).map((option) => (
+              {(
+                [
+                  "pendente",
+                  "pago",
+                  "enviado",
+                  "concluido",
+                  "verificado",
+                  "recusado",
+                ] as OrderStatus[]
+              ).map((option) => (
                 <button
                   key={option}
                   type="button"
                   onClick={() => void change(option)}
                   disabled={busy}
                   className={cn(
-                    "rounded-md border px-2 py-2 text-xs font-medium capitalize transition-colors disabled:opacity-50",
+                    "inline-flex items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-xs font-medium transition-colors disabled:opacity-50",
                     status === option
                       ? "border-primary bg-primary/10 text-primary"
                       : "border-border bg-background text-muted-foreground hover:border-primary/50",
                   )}
                 >
-                  {option}
+                  {busy && status === option && (
+                    <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                  )}
+                  {STATUS_LABEL[option]}
                 </button>
               ))}
             </div>
@@ -1284,6 +1516,7 @@ function OrdersPanel() {
     { id: "produto", label: "Produtos" },
     { id: "recarga", label: "Recargas" },
     { id: "acc", label: "ACC" },
+    { id: "venda", label: "Vendas" },
   ];
 
   return (
@@ -1440,6 +1673,17 @@ function ProductsPanel() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<EditableProduct | null>(null);
   const [dbError, setDbError] = useState<string | null>(null);
+
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const run = async (id: string, task: () => Promise<unknown>) => {
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      await task();
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   useEffect(() => {
     if (products) setItems(products.map(productFromRow));
@@ -1598,18 +1842,31 @@ function ProductsPanel() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void toggleActive(item)}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-medium transition-colors hover:border-primary/60"
+                      onClick={() => void run(`pub-${item.id}`, () => toggleActive(item))}
+                      disabled={busyId !== null}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-medium transition-colors hover:border-primary/60 disabled:opacity-60"
                     >
-                      {item.active ? <Eye size={12} /> : <EyeOff size={12} />}
+                      {busyId === `pub-${item.id}` ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : item.active ? (
+                        <Eye size={12} />
+                      ) : (
+                        <EyeOff size={12} />
+                      )}
                       {item.active ? "Publicado" : "Oculto"}
                     </button>
                     <button
                       type="button"
-                      onClick={() => void remove(item.id)}
-                      className="ml-auto inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-destructive"
+                      onClick={() => void run(`rm-${item.id}`, () => remove(item.id))}
+                      disabled={busyId !== null}
+                      className="ml-auto inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-destructive disabled:opacity-60"
                     >
-                      <Trash2 size={12} /> Remover
+                      {busyId === `rm-${item.id}` ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <Trash2 size={12} />
+                      )}
+                      Remover
                     </button>
                   </div>
                 </li>
@@ -1828,11 +2085,19 @@ function ProductsPanel() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void save()}
-                  disabled={!draft.name.trim()}
+                  onClick={() => void run("save-product", save)}
+                  disabled={busyId !== null || !draft.name.trim()}
                   className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45"
                 >
-                  <Check size={15} /> Guardar
+                  {busyId === "save-product" ? (
+                    <>
+                      <Loader2 size={15} className="animate-spin" /> A guardar…
+                    </>
+                  ) : (
+                    <>
+                      <Check size={15} /> Guardar
+                    </>
+                  )}
                 </button>
               </div>
             </div>
@@ -2097,26 +2362,14 @@ const emptyAccount = (): EditableAccount => ({
   active: true,
 });
 
-const GAME_OPTIONS = [
-  "Free Fire",
-  "PUBG Mobile",
-  "Roblox",
-  "Mobile Legends",
-  "Call of Duty",
-  "Clash Royale",
-  "eFootball",
-  "EA FC 27",
-];
+const GAME_OPTIONS = ["Free Fire", "Free Fire Brasil", "eFootball IOS", "PUBG Mobile", "Roblox"];
 
 const GAME_SLUGS: Record<string, string> = {
   "Free Fire": "free-fire",
+  "Free Fire Brasil": "free-fire-br",
+  "eFootball IOS": "efootball",
   "PUBG Mobile": "pubg",
   Roblox: "roblox",
-  "Mobile Legends": "mobile-legends",
-  "Call of Duty": "call-of-duty",
-  "Clash Royale": "clash-royale",
-  eFootball: "efootball",
-  "EA FC 27": "fc-27",
 };
 
 const gameLabelOf = (slug: string) =>
@@ -2179,6 +2432,17 @@ function AccountsPanel() {
   const [dbError, setDbError] = useState<string | null>(null);
   const [featureNote, setFeatureNote] = useState<string | null>(null);
   const [pickId, setPickId] = useState("");
+
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const run = async (id: string, task: () => Promise<unknown>) => {
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      await task();
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   useEffect(() => {
     if (accounts) setItems(accounts.map(accountFromRow));
@@ -2255,6 +2519,15 @@ function AccountsPanel() {
     await setFeatured(item, !item.featured);
   };
 
+  const toggleSold = async (item: EditableAccount) => {
+    const sold = item.status.trim().toLowerCase() === "vendida";
+    const position = Math.max(
+      0,
+      items.findIndex((entry) => entry.id === item.id),
+    );
+    await persist({ ...item, status: sold ? "pronta a jogar" : "vendida" }, position);
+  };
+
   const addFeatured = async () => {
     const item = items.find((entry) => entry.id === pickId);
     if (!item) return;
@@ -2319,11 +2592,16 @@ function AccountsPanel() {
             </select>
             <button
               type="button"
-              onClick={() => void addFeatured()}
-              disabled={!pickId}
+              onClick={() => void run("add-featured", addFeatured)}
+              disabled={busyId !== null || !pickId}
               className="inline-flex h-10 items-center gap-1.5 rounded-md bg-primary px-3.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-45"
             >
-              <Star size={14} /> Destacar
+              {busyId === "add-featured" ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Star size={14} />
+              )}
+              Destacar
             </button>
           </div>
         </div>
@@ -2351,11 +2629,16 @@ function AccountsPanel() {
               </span>
               <button
                 type="button"
-                onClick={() => void setFeatured(item, false)}
+                onClick={() => void run(`unfeature-${item.id}`, () => setFeatured(item, false))}
+                disabled={busyId !== null}
                 aria-label="Retirar do destaque"
-                className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-2 hover:text-destructive"
+                className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-2 hover:text-destructive disabled:opacity-60"
               >
-                <X size={14} />
+                {busyId === `unfeature-${item.id}` ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <X size={14} />
+                )}
               </button>
             </li>
           ))}
@@ -2421,24 +2704,58 @@ function AccountsPanel() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void toggleFeatured(account)}
+                      onClick={() => void run(`sold-${account.id}`, () => toggleSold(account))}
+                      disabled={busyId !== null}
+                      title={
+                        account.status.trim().toLowerCase() === "vendida"
+                          ? "Marcar como disponível"
+                          : "Marcar como comprada"
+                      }
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-60",
+                        account.status.trim().toLowerCase() === "vendida"
+                          ? "border-destructive/50 bg-destructive/10 text-destructive"
+                          : "border-border text-muted-foreground hover:border-[#0f9d58]/50 hover:text-[#0f9d58]",
+                      )}
+                    >
+                      {busyId === `sold-${account.id}` ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <ShoppingBag size={12} />
+                      )}
+                      {account.status.trim().toLowerCase() === "vendida" ? "Vendida" : "Disponível"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void run(`feat-${account.id}`, () => toggleFeatured(account))}
+                      disabled={busyId !== null}
                       title={account.featured ? "Remover da home" : "Colocar em destaque na home"}
                       className={cn(
-                        "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors",
+                        "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-60",
                         account.featured
                           ? "border-accent/50 bg-accent/10 text-accent"
                           : "border-border text-muted-foreground hover:border-primary/60",
                       )}
                     >
-                      <Star size={12} fill={account.featured ? "currentColor" : "none"} />
+                      {busyId === `feat-${account.id}` ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <Star size={12} fill={account.featured ? "currentColor" : "none"} />
+                      )}
                       {account.featured ? "Destaque" : "Destacar"}
                     </button>
                     <button
                       type="button"
-                      onClick={() => void remove(account.id)}
-                      className="ml-auto inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-destructive"
+                      onClick={() => void run(`rma-${account.id}`, () => remove(account.id))}
+                      disabled={busyId !== null}
+                      className="ml-auto inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-destructive disabled:opacity-60"
                     >
-                      <Trash2 size={12} /> Remover
+                      {busyId === `rma-${account.id}` ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <Trash2 size={12} />
+                      )}
+                      Remover
                     </button>
                   </div>
                 </div>
@@ -2636,11 +2953,19 @@ function AccountsPanel() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void save()}
-                  disabled={!draft.name.trim()}
+                  onClick={() => void run("save-account", save)}
+                  disabled={busyId !== null || !draft.name.trim()}
                   className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45"
                 >
-                  <Check size={15} /> Publicar
+                  {busyId === "save-account" ? (
+                    <>
+                      <Loader2 size={15} className="animate-spin" /> A guardar…
+                    </>
+                  ) : (
+                    <>
+                      <Check size={15} /> Publicar
+                    </>
+                  )}
                 </button>
               </div>
             </div>
@@ -2673,6 +2998,334 @@ const SENDER_BADGE: Record<string, string> = {
   user: "Cliente",
 };
 
+function PaymentsPanel() {
+  const [draft, setDraft] = useState<PaymentSettings | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void fetchPaymentSettings().then((value) => {
+      if (alive) setDraft(value);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const update = (key: keyof PaymentSettings, value: string) => {
+    setDraft((current) => ({ ...(current ?? DEFAULT_PAYMENT_SETTINGS), [key]: value }));
+    setSavedAt(null);
+  };
+
+  const save = async () => {
+    if (!draft || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await savePaymentSettings(draft);
+      if (!result.ok) {
+        setError(result.error ?? "Não foi possível guardar as definições.");
+        return;
+      }
+      setSavedAt(Date.now());
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const methods: { key: "mpesa" | "emola"; label: string; note: string }[] = [
+    { key: "mpesa", label: "M-Pesa", note: "Menu *150# → Enviar dinheiro" },
+    { key: "emola", label: "e-Mola", note: "Menu *150# → Transferências" },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-mono text-xs text-muted-foreground">
+          Números que recebem os pagamentos no checkout
+        </p>
+        <span className="ml-auto rounded-full border border-accent/35 bg-accent/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-accent">
+          {savedAt
+            ? `guardado ${new Date(savedAt).toLocaleTimeString("pt-PT")}`
+            : "alterações locais"}
+        </span>
+      </div>
+
+      {error && (
+        <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+
+      {draft === null ? (
+        <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-14 text-center text-sm text-muted-foreground">
+          A carregar definições de pagamento…
+        </div>
+      ) : (
+        <>
+          <div className="grid gap-4 lg:grid-cols-2">
+            {methods.map((method) => (
+              <section key={method.key} className="rounded-xl border border-border bg-surface p-4">
+                <div className="flex items-center gap-2.5">
+                  <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-white p-1">
+                    <img src={methodLogo(method.key)} alt="" className="size-full object-contain" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-display text-sm font-semibold">{method.label}</p>
+                    <p className="truncate text-[11px] text-muted-foreground">{method.note}</p>
+                  </div>
+                </div>
+
+                <div className="mt-4 space-y-3">
+                  <Field label="Número de telefone">
+                    <input
+                      value={draft[`${method.key}Number` as keyof PaymentSettings]}
+                      onChange={(event) =>
+                        update(`${method.key}Number` as keyof PaymentSettings, event.target.value)
+                      }
+                      inputMode="tel"
+                      placeholder="+258 84 000 0000"
+                      maxLength={30}
+                      className={fieldClass}
+                    />
+                  </Field>
+                  <Field label="Titular da conta">
+                    <input
+                      value={draft[`${method.key}Holder` as keyof PaymentSettings]}
+                      onChange={(event) =>
+                        update(`${method.key}Holder` as keyof PaymentSettings, event.target.value)
+                      }
+                      placeholder="Nome do titular"
+                      maxLength={80}
+                      className={fieldClass}
+                    />
+                  </Field>
+                </div>
+              </section>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface px-4 py-3.5">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium">Aplicar no checkout</p>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Guardar actualiza o número mostrado ao cliente em M-Pesa e e-Mola, já com a
+                confirmação por WhatsApp.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void save()}
+              disabled={busy}
+              className="inline-flex h-10 items-center gap-1.5 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
+            >
+              {busy ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" /> A guardar…
+                </>
+              ) : (
+                <>
+                  <Check size={15} /> Guardar números
+                </>
+              )}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function SalesPanel() {
+  const { orders, loading, refresh } = useAdminData();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [openNote, setOpenNote] = useState<string | null>(null);
+
+  const views = useMemo(
+    () => (orders ?? []).map(orderView).filter((order) => order.kind === "venda"),
+    [orders],
+  );
+
+  const setStatus = async (id: string, status: OrderStatus) => {
+    if (busyId) return;
+    setBusyId(id + status);
+    setError(null);
+    const result = await updateOrder(id, { status });
+    setBusyId(null);
+    if (!result.ok) {
+      setError(result.error ?? "Não foi possível actualizar o estado.");
+      return;
+    }
+    refresh();
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-mono text-xs text-muted-foreground">
+          {views.length === 1 ? "1 conta vendida" : `${views.length} contas vendidas`} · aguardam
+          verificação da equipa
+        </p>
+        <span className="ml-auto rounded-full border border-accent/35 bg-accent/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-accent">
+          {views.filter((order) => order.status === "pendente").length} pendentes
+        </span>
+      </div>
+
+      {error && (
+        <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+
+      {views.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-14 text-center">
+          <TrendingUp size={26} className="mx-auto text-muted-foreground" aria-hidden="true" />
+          <p className="mt-3 font-display text-base font-semibold">Ainda sem vendas</p>
+          <p className="mx-auto mt-1 max-w-xs text-sm text-muted-foreground">
+            Quando um utilizador vender uma conta pelo site, o pedido aparece aqui com os dados de
+            login e o estado da negociação.
+          </p>
+          {loading && <p className="mt-3 text-xs text-muted-foreground">A carregar…</p>}
+        </div>
+      ) : (
+        <ul className="grid gap-4 lg:grid-cols-2">
+          {views.map((order) => {
+            const id = `sale-${order.id}`;
+            const busy = busyId !== null;
+            const phone = formatPhone(order.raw.buyer_phone);
+            const expanded = openNote === order.id;
+            return (
+              <li
+                key={order.id}
+                className="overflow-hidden rounded-xl border border-border bg-surface"
+              >
+                <div className="flex items-start justify-between gap-3 border-b border-border bg-background/60 px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="truncate font-mono text-sm font-bold">{order.ref}</p>
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      {order.item} · {order.buyer}
+                    </p>
+                  </div>
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium capitalize",
+                      STATUS_STYLE[order.status],
+                    )}
+                  >
+                    {STATUS_LABEL[order.status]}
+                  </span>
+                </div>
+
+                <dl className="space-y-2 px-4 py-3 text-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                      Vendedor
+                    </dt>
+                    <dd className="min-w-0 text-right font-medium">{order.buyer}</dd>
+                  </div>
+                  <div className="flex items-start justify-between gap-3">
+                    <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                      WhatsApp
+                    </dt>
+                    <dd className="min-w-0 text-right font-mono text-xs">
+                      {phone ? (
+                        <a
+                          href={`https://wa.me/${(order.raw.buyer_phone ?? "").replace(/\D/g, "")}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-primary underline-offset-2 hover:underline"
+                        >
+                          {phone}
+                        </a>
+                      ) : (
+                        "—"
+                      )}
+                    </dd>
+                  </div>
+                  <div className="flex items-start justify-between gap-3">
+                    <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                      Recebido
+                    </dt>
+                    <dd className="text-right text-xs text-muted-foreground">
+                      {formatDate(order.raw.created_at)}
+                    </dd>
+                  </div>
+                </dl>
+
+                {order.raw.note && (
+                  <div className="border-t border-border px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => setOpenNote(expanded ? null : order.id)}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      <Lock size={12} />{" "}
+                      {expanded ? "Ocultar dados da conta" : "Ver dados da conta"}
+                    </button>
+                    {expanded && (
+                      <pre className="mt-2 whitespace-pre-wrap rounded-lg border border-border bg-background p-3 font-mono text-[11px] leading-relaxed text-foreground">
+                        {order.raw.note}
+                      </pre>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2 border-t border-border bg-background/60 px-4 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => void setStatus(order.id, "verificado")}
+                    disabled={busy}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-50",
+                      order.status === "verificado"
+                        ? "border-sky-500/50 bg-sky-500/10 text-sky-600"
+                        : "border-border hover:border-primary/50",
+                    )}
+                  >
+                    {busyId === id + "verificado" && <Loader2 size={12} className="animate-spin" />}
+                    Verificado
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void setStatus(order.id, "concluido")}
+                    disabled={busy}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-50",
+                      order.status === "concluido"
+                        ? "border-[#0f9d58]/50 bg-[#0f9d58]/10 text-[#0f9d58]"
+                        : "border-border hover:border-primary/50",
+                    )}
+                  >
+                    {busyId === id + "concluido" && <Loader2 size={12} className="animate-spin" />}
+                    Conta vendida
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void setStatus(order.id, "recusado")}
+                    disabled={busy}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-50",
+                      order.status === "recusado"
+                        ? "border-destructive/50 bg-destructive/10 text-destructive"
+                        : "border-border text-muted-foreground hover:border-destructive/50 hover:text-destructive",
+                    )}
+                  >
+                    {busyId === id + "recusado" && <Loader2 size={12} className="animate-spin" />}
+                    Recusar
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function MessagesPanel() {
   const { sessions, profiles, loading, refresh } = useAdminData();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -2681,6 +3334,7 @@ function MessagesPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  const [opening, setOpening] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -2744,22 +3398,28 @@ function MessagesPanel() {
   const candidates = (profiles ?? []).filter((profile) => !withSessions.has(profile.id));
 
   const startWith = async (profile: ProfileAccount) => {
+    if (opening) return;
     setError(null);
-    const id = `sup-${profile.id}`;
-    const result = await createSupportSession({
-      id,
-      userId: profile.id,
-      userName: profile.full_name || profile.email || "Cliente",
-      userEmail: profile.email ?? null,
-      userAvatar: profile.avatar_url ?? null,
-    });
-    if (!result.ok) {
-      setError(result.error ?? "Não foi possível abrir a conversa.");
-      return;
+    setOpening(profile.id);
+    try {
+      const id = `sup-${profile.id}`;
+      const result = await createSupportSession({
+        id,
+        userId: profile.id,
+        userName: profile.full_name || profile.email || "Cliente",
+        userEmail: profile.email ?? null,
+        userAvatar: profile.avatar_url ?? null,
+      });
+      if (!result.ok) {
+        setError(result.error ?? "Não foi possível abrir a conversa.");
+        return;
+      }
+      setPicking(false);
+      setSelectedId(id);
+      refresh();
+    } finally {
+      setOpening(null);
     }
-    setPicking(false);
-    setSelectedId(id);
-    refresh();
   };
 
   const filtered = (sessions ?? []).filter((session) => {
@@ -2957,7 +3617,8 @@ function MessagesPanel() {
                   <button
                     type="button"
                     onClick={() => void startWith(profile)}
-                    className="flex w-full items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5 text-left transition-colors hover:border-primary/50"
+                    disabled={opening !== null}
+                    className="flex w-full items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5 text-left transition-colors hover:border-primary/50 disabled:opacity-60"
                   >
                     <span className="grid size-8 shrink-0 place-items-center rounded-full bg-surface-2 text-xs font-semibold">
                       {initials(profile.full_name || profile.email || "C")}
@@ -2970,7 +3631,11 @@ function MessagesPanel() {
                         {profile.email ?? profile.phone ?? "sem email"}
                       </span>
                     </span>
-                    <ChevronRight size={15} className="shrink-0 text-muted-foreground" />
+                    {opening === profile.id ? (
+                      <Loader2 size={15} className="shrink-0 animate-spin text-primary" />
+                    ) : (
+                      <ChevronRight size={15} className="shrink-0 text-muted-foreground" />
+                    )}
                   </button>
                 </li>
               ))}
@@ -3090,23 +3755,41 @@ const emptyNote = (): Note => ({
   savedAt: Date.now(),
 });
 
-const readNotes = (): Note[] => {
+/** Lê as notas locais; o conteúdo vem cifrado e é aberto com a chave da sessão. */
+const readNotes = async (): Promise<Note[]> => {
   if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(NOTES_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? (parsed as Note[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return await Promise.all(
+      parsed.map(async (entry: Note) => ({
+        ...entry,
+        email: await decryptSecret(entry.email ?? ""),
+        password: await decryptSecret(entry.password ?? ""),
+        extra: await decryptSecret(entry.extra ?? ""),
+      })),
+    );
   } catch {
     return [];
   }
 };
 
-const writeNotes = (notes: Note[]) => {
+/** Grava as notas locais cifradas — nunca texto em claro no navegador. */
+const writeNotes = async (notes: Note[]): Promise<void> => {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
+    const safe = await Promise.all(
+      notes.map(async (note) => ({
+        ...note,
+        email: await encryptSecret(note.email),
+        password: await encryptSecret(note.password),
+        extra: await encryptSecret(note.extra),
+      })),
+    );
+    window.localStorage.setItem(NOTES_KEY, JSON.stringify(safe));
   } catch {
-    return;
+    /* armazenamento indisponível (modo privado) */
   }
 };
 
@@ -3130,6 +3813,70 @@ const noteToRow = (note: Note): NoteRow => ({
   saved_at: new Date(note.savedAt).toISOString(),
 });
 
+const noteToEncryptedRow = async (note: Note): Promise<NoteRow> => ({
+  ...noteToRow(note),
+  email: await encryptSecret(note.email),
+  password: await encryptSecret(note.password),
+  extra: await encryptSecret(note.extra),
+});
+
+const noteFromDecryptedRow = (
+  row: NoteRow,
+  plain: { email: string; password: string; extra: string; savedAt: number },
+): Note => ({
+  id: row.id,
+  name: row.name ?? "",
+  email: plain.email,
+  password: plain.password,
+  extra: plain.extra,
+  savedAt: plain.savedAt,
+});
+
+/** Lê as linhas da base de dados e descifra o conteúdo com a chave da sessão. */
+const readRowNotes = async (rows: NoteRow[]): Promise<Note[]> =>
+  Promise.all(
+    rows.map(async (row) => {
+      const [email, password, extra] = await Promise.all([
+        decryptSecret(row.email ?? ""),
+        decryptSecret(row.password ?? ""),
+        decryptSecret(row.extra ?? ""),
+      ]);
+      return noteFromDecryptedRow(row, {
+        email,
+        password,
+        extra,
+        savedAt: Date.parse(row.saved_at ?? row.updated_at ?? "") || Date.now(),
+      });
+    }),
+  );
+
+/** Notas ainda em texto claro — são regravadas cifradas em segundo plano. */
+const needsCipher = (rows: NoteRow[]) =>
+  rows.filter((row) =>
+    [row.email ?? "", row.password ?? "", row.extra ?? ""].some(
+      (value) => value && !isEncryptedValue(value),
+    ),
+  );
+
+const noteWhatsMessage = (note: Note) =>
+  [
+    "*AlphaGamer — nota de conta*",
+    `Conta: ${note.name || "—"}`,
+    note.email ? `Email: ${note.email}` : null,
+    note.password ? `Password: ${note.password}` : null,
+    note.extra ? `Anotações:\n${note.extra}` : null,
+    `Guardada em: ${new Date(note.savedAt).toLocaleString("pt-PT")}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+const openWhatsApp = (message: string) =>
+  window.open(
+    `https://wa.me/?text=${encodeURIComponent(message)}`,
+    "_blank",
+    "noopener,noreferrer",
+  );
+
 function NotesPanel() {
   const { notes: noteRows, loading, refresh } = useAdminData();
   const [notes, setNotes] = useState<Note[]>([]);
@@ -3141,34 +3888,66 @@ function NotesPanel() {
   const [revealed, setRevealed] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [showFormPassword, setShowFormPassword] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [removingId, setRemovingId] = useState<string | null>(null);
   const migrated = useRef(false);
 
   useEffect(() => {
     if (loading) return;
+    let alive = true;
     if (noteRows === null) {
       setSource("local");
-      setNotes(readNotes());
-      return;
+      void readNotes().then((local) => {
+        if (alive) setNotes(local);
+      });
+      return () => {
+        alive = false;
+      };
     }
-    if (!migrated.current && noteRows.length === 0) {
-      const local = readNotes();
-      if (local.length > 0) {
-        migrated.current = true;
-        setSource("db");
-        setNotes(local);
-        void Promise.all(local.map((note) => saveNote(noteToRow(note)))).then((results) => {
-          if (results.some((result) => !result.ok)) {
-            setSource("local");
-            setNotes(readNotes());
+    const load = async () => {
+      setLocked(true);
+      try {
+        if (!migrated.current && noteRows.length === 0) {
+          const local = await readNotes();
+          if (local.length > 0) {
+            migrated.current = true;
+            setSource("db");
+            setNotes(local);
+            const results = await Promise.all(
+              local.map(async (note) => saveNote(await noteToEncryptedRow(note))),
+            );
+            if (!alive) return;
+            if (results.some((result) => !result.ok)) {
+              setSource("local");
+              setNotes(await readNotes());
+              return;
+            }
+            refresh();
             return;
           }
-          refresh();
-        });
-        return;
+        }
+        const rows = await readRowNotes(noteRows);
+        if (!alive) return;
+        setSource("db");
+        setNotes(rows);
+
+        // Notas antigas ainda em texto claro → cifra em segundo plano.
+        const pending = needsCipher(noteRows);
+        if (pending.length > 0) {
+          const upgraded = await Promise.all(
+            pending.map(async (row) => saveNote(await noteToEncryptedRow(noteFromRow(row)))),
+          );
+          if (alive && upgraded.some((result) => result.ok)) refresh();
+        }
+      } finally {
+        if (alive) setLocked(false);
       }
-    }
-    setSource("db");
-    setNotes(noteRows.map(noteFromRow));
+    };
+    void load();
+    return () => {
+      alive = false;
+    };
   }, [loading, noteRows, refresh]);
 
   const open = (note: Note | null) => {
@@ -3193,38 +3972,49 @@ function NotesPanel() {
       : [saved, ...notes];
     setNotes(next);
     if (source === "local") {
-      writeNotes(next);
+      await writeNotes(next);
       close();
       return;
     }
     setDbError(null);
-    const result = await saveNote(noteToRow(saved));
-    if (!result.ok) {
-      setDbError(result.error ?? "Não foi possível guardar a nota.");
-      setNotes(notes);
-      return;
+    setSaving(true);
+    try {
+      const result = await saveNote(await noteToEncryptedRow(saved));
+      if (!result.ok) {
+        setDbError(result.error ?? "Não foi possível guardar a nota.");
+        setNotes(notes);
+        return;
+      }
+      refresh();
+      close();
+    } finally {
+      setSaving(false);
     }
-    refresh();
-    close();
   };
 
   const remove = async (id: string) => {
-    const next = notes.filter((note) => note.id !== id);
-    setNotes(next);
-    if (source === "local") {
-      writeNotes(next);
+    if (removingId) return;
+    setRemovingId(id);
+    try {
+      const next = notes.filter((note) => note.id !== id);
+      setNotes(next);
+      if (source === "local") {
+        await writeNotes(next);
+        if (selectedId === id) close();
+        return;
+      }
+      setDbError(null);
+      const result = await removeNote(id);
+      if (!result.ok) {
+        setDbError(result.error ?? "Não foi possível remover a nota.");
+        setNotes(notes);
+        return;
+      }
       if (selectedId === id) close();
-      return;
+      refresh();
+    } finally {
+      setRemovingId(null);
     }
-    setDbError(null);
-    const result = await removeNote(id);
-    if (!result.ok) {
-      setDbError(result.error ?? "Não foi possível remover a nota.");
-      setNotes(notes);
-      return;
-    }
-    if (selectedId === id) close();
-    refresh();
   };
 
   const copy = async (key: string, value: string) => {
@@ -3255,6 +4045,8 @@ function NotesPanel() {
               : `${notes.length} notas guardadas`}
           {" · "}
           {source === "local" ? "neste dispositivo" : "base de dados"}
+          {source === "db" && " · cifradas"}
+          {locked && " · a abrir cofre…"}
         </span>
 
         <div className="relative w-full sm:ml-auto sm:w-72">
@@ -3404,6 +4196,14 @@ function NotesPanel() {
                   <div className="mt-1 flex items-center gap-2 border-t border-border bg-background/60 px-3 py-2">
                     <button
                       type="button"
+                      onClick={() => openWhatsApp(noteWhatsMessage(note))}
+                      aria-label={`Enviar nota de ${note.name || "conta"} para o WhatsApp`}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[#25D366]/40 px-2.5 py-1.5 text-[11px] font-medium text-[#128C7E] transition-colors hover:bg-[#25D366]/10"
+                    >
+                      <WhatsAppIcon size={12} /> Enviar
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => open(note)}
                       className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-medium transition-colors hover:border-primary/60"
                     >
@@ -3411,10 +4211,16 @@ function NotesPanel() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => remove(note.id)}
-                      className="ml-auto inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-destructive"
+                      onClick={() => void remove(note.id)}
+                      disabled={removingId !== null}
+                      className="ml-auto inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-destructive disabled:opacity-60"
                     >
-                      <Trash2 size={12} /> Remover
+                      {removingId === note.id ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <Trash2 size={12} />
+                      )}
+                      Remover
                     </button>
                   </div>
                 </li>
@@ -3503,7 +4309,7 @@ function NotesPanel() {
                 </Field>
 
                 <p className="font-mono text-[11px] text-muted-foreground">
-                  Guardado só neste navegador.
+                  Guardado cifrado — só quem tem a chave da sessão consegue ler.
                 </p>
               </div>
 
@@ -3518,10 +4324,18 @@ function NotesPanel() {
                 <button
                   type="button"
                   onClick={() => void save()}
-                  disabled={!draft.name.trim() && !draft.email.trim()}
+                  disabled={saving || (!draft.name.trim() && !draft.email.trim())}
                   className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45"
                 >
-                  <Check size={15} /> Guardar
+                  {saving ? (
+                    <>
+                      <Loader2 size={15} className="animate-spin" /> A guardar…
+                    </>
+                  ) : (
+                    <>
+                      <Check size={15} /> Guardar
+                    </>
+                  )}
                 </button>
               </div>
             </div>

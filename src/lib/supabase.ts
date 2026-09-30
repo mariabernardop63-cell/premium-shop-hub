@@ -76,6 +76,7 @@ export type OrderRow = {
   title: string;
   amount: number;
   status: string;
+  kind?: string | null;
   created_at: string;
 };
 

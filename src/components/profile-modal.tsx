@@ -29,6 +29,18 @@ const ORDER_BADGE: Record<string, { label: string; className: string }> = {
     label: "Enviado",
     className: "border-sky-400/40 bg-sky-400/10 text-sky-600",
   },
+  concluido: {
+    label: "Concluído",
+    className: "border-emerald-400/40 bg-emerald-400/10 text-emerald-600",
+  },
+  verificado: {
+    label: "Verificado",
+    className: "border-sky-400/40 bg-sky-400/10 text-sky-600",
+  },
+  recusado: {
+    label: "Recusado",
+    className: "border-red-400/40 bg-red-400/10 text-red-600",
+  },
 };
 
 function OrderBadge({ status }: { status: string | null }) {
@@ -317,7 +329,9 @@ export function ProfileModal({
                         </p>
                       </div>
                       <span className="shrink-0 font-display text-sm font-semibold">
-                        {Number(order.amount).toLocaleString("pt-PT")} MT
+                        {order.kind === "venda"
+                          ? "Venda"
+                          : `${Number(order.amount).toLocaleString("pt-PT")} MT`}
                       </span>
                     </li>
                   ))}

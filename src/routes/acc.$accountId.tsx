@@ -49,6 +49,8 @@ function AccountDetails() {
     );
   }
 
+  const sold = account.status.trim().toLowerCase() === "vendida";
+
   const specs = [
     { icon: Star, label: "Nível", value: String(account.level) },
     { icon: Calendar, label: "Criada em", value: String(account.created) },
@@ -101,8 +103,14 @@ function AccountDetails() {
               <span className="rounded-md bg-primary/15 px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-accent">
                 {account.gameLabel}
               </span>
-              <span className="rounded-md border border-border px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-                {account.status}
+              <span
+                className={
+                  sold
+                    ? "rounded-md bg-destructive/15 px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-destructive"
+                    : "rounded-md border border-border px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-muted-foreground"
+                }
+              >
+                {sold ? "vendida" : account.status}
               </span>
             </div>
 
@@ -146,27 +154,33 @@ function AccountDetails() {
                 <p className="font-display text-3xl font-bold">{account.price}</p>
               </div>
               <div className="flex flex-col gap-2 sm:flex-row">
-                <button
-                  onClick={() =>
-                    openCheckout({
-                      kind: "account",
-                      id: account.id,
-                      name: account.name,
-                      price: account.price,
-                      image: account.image,
-                      subtitle: account.gameLabel,
-                      detail: account.summary,
-                    })
-                  }
-                  className="rounded-md bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
-                >
-                  Comprar conta
-                </button>
+                {sold ? (
+                  <span className="inline-flex items-center justify-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-5 py-3 text-sm font-semibold text-destructive">
+                    Conta vendida
+                  </span>
+                ) : (
+                  <button
+                    onClick={() =>
+                      openCheckout({
+                        kind: "account",
+                        id: account.id,
+                        name: account.name,
+                        price: account.price,
+                        image: account.image,
+                        subtitle: account.gameLabel,
+                        detail: account.summary,
+                      })
+                    }
+                    className="rounded-md bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                  >
+                    Comprar conta
+                  </button>
+                )}
                 <button
                   onClick={() => openChat()}
                   className="rounded-md border border-border bg-background px-5 py-3 text-sm font-medium transition-colors hover:border-primary/60"
                 >
-                  Falar no chat
+                  {sold ? "Perguntar por semelhantes" : "Falar no chat"}
                 </button>
               </div>
             </div>
@@ -187,6 +201,7 @@ function AccountDetails() {
           <span className="sm:hidden">Chat</span>
         </button>
         <button
+          disabled={sold}
           onClick={() =>
             openCheckout({
               kind: "account",
@@ -198,9 +213,9 @@ function AccountDetails() {
               detail: account.summary,
             })
           }
-          className="rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 sm:px-5 sm:py-3"
+          className="rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:bg-muted-foreground/40 sm:px-5 sm:py-3"
         >
-          Comprar conta
+          {sold ? "Conta vendida" : "Comprar conta"}
         </button>
       </BuyBar>
     </>

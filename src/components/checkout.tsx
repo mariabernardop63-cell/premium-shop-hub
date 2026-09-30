@@ -18,11 +18,10 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { useCatalog } from "@/components/catalog-provider";
 import { WhatsAppIcon } from "@/components/brand-icons";
 import type { CheckoutItem, PayMethod } from "@/lib/checkout";
 import {
-  PAYMENT_HOLDER,
-  PAYMENT_NUMBER,
   formatMT,
   leadTime,
   makeReference,
@@ -31,6 +30,7 @@ import {
   orderTimestamp,
 } from "@/lib/checkout";
 import { gameIdField } from "@/lib/game-ids";
+import { paymentMethodFields } from "@/lib/settings";
 import {
   OTHER_BAIRRO,
   PROVINCES,
@@ -40,7 +40,7 @@ import {
   isFreeShipping,
   shippingFor,
 } from "@/lib/mozambique";
-import { createOrder, uploadProof } from "@/lib/db";
+import { createOrder, markAccountSold, uploadProof } from "@/lib/db";
 import { parseMT } from "@/lib/format";
 import { PHONE_DIGITS, isPhoneComplete, normalizePhone, phoneHint } from "@/lib/phone";
 import { cn } from "@/lib/utils";
@@ -182,6 +182,7 @@ export function Checkout({
   onOpenChange: (open: boolean) => void;
 }) {
   const { user, profile } = useAuth();
+  const { payment, refetch } = useCatalog();
   const [step, setStep] = useState<Step>("form");
   const [qty, setQty] = useState(1);
   const [province, setProvince] = useState("");
@@ -192,6 +193,7 @@ export function Checkout({
   const [buyerNameInput, setBuyerNameInput] = useState("");
   const [buyerEmailInput, setBuyerEmailInput] = useState("");
   const [method, setMethod] = useState<PayMethod | "">("");
+  const pay = paymentMethodFields(payment, method === "emola" ? "emola" : "mpesa");
   const [gameId, setGameId] = useState("");
   const [zoneId, setZoneId] = useState("");
   const [proofText, setProofText] = useState("");
@@ -314,6 +316,10 @@ export function Checkout({
     if (!result.ok) {
       console.error("alpha: não foi possível criar o pedido", result.error);
       setSaveError("não foi possível guardar o pedido");
+    } else if (item.kind === "account") {
+      // Conta vendida: continua listada mas deixa de poder ser comprada.
+      const sold = await markAccountSold(item.id);
+      if (sold.ok) refetch();
     }
     setReference(ref);
     setPlacedAt(orderTimestamp());
@@ -322,7 +328,7 @@ export function Checkout({
 
   const copyNumber = async () => {
     try {
-      await navigator.clipboard.writeText(PAYMENT_NUMBER.replace(/\s/g, ""));
+      await navigator.clipboard.writeText(pay.number.replace(/\s/g, ""));
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -850,7 +856,7 @@ export function Checkout({
                       </p>
                       <div className="mt-1.5 flex items-center gap-2">
                         <span className="min-w-0 flex-1 break-all font-mono text-lg font-bold sm:text-xl">
-                          {PAYMENT_NUMBER}
+                          {pay.number}
                         </span>
                         <button
                           type="button"
@@ -866,15 +872,14 @@ export function Checkout({
                         </button>
                       </div>
                       <p className="mt-2 text-xs text-muted-foreground">
-                        Titular:{" "}
-                        <span className="font-semibold text-foreground">{PAYMENT_HOLDER}</span>
+                        Titular: <span className="font-semibold text-foreground">{pay.holder}</span>
                       </p>
                     </div>
 
                     <div className="grid gap-2.5">
                       {[
                         `Abre o ${methodLabel(method as PayMethod)} no teu telemóvel.`,
-                        `Transfere exactamente ${formatMT(total)} para ${PAYMENT_NUMBER}.`,
+                        `Transfere exactamente ${formatMT(total)} para ${pay.number}.`,
                         `Cola aqui a mensagem de confirmação ou envia o print da transferência.`,
                       ].map((text, index) => (
                         <div key={text} className="flex items-start gap-2.5">

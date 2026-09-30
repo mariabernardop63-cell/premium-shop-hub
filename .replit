@@ -62,5 +62,7 @@ externalPort = 80
 
 [userenv]
 
-[userenv.shared]
-TOKEN_HARBOR_API_KEY = "thk_live_FcWOkThs8XE7uHgW8BkzC3KPkJdUlVqGcPwEvPxJr3w3S34kwjmqaS53a-LdW2pT"
+# NOTA: TOKEN_HARBOR_API_KEY foi removido daqui (fica em texto claro no git).
+# Guarda-o em Replit → Secrets (Settings → Secrets) como TOKEN_HARBOR_API_KEY e
+# rota a chave antiga no TokenHarbor, porque já apareceu no histórico do repo.
+

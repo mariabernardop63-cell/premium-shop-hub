@@ -36,6 +36,22 @@ const cleanMessages = (messages: AiMessage[]): AiMessage[] => {
   return [{ role: "system", content: SYSTEM_PROMPT }, ...history];
 };
 
+/** Limite por minuto, para o endpoint não virar um proxy LLM gratuito. */
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX = 12;
+let rateWindowStart = 0;
+let rateCount = 0;
+
+const allowRequest = (): boolean => {
+  const now = Date.now();
+  if (now - rateWindowStart >= RATE_WINDOW_MS) {
+    rateWindowStart = now;
+    rateCount = 0;
+  }
+  rateCount += 1;
+  return rateCount <= RATE_MAX;
+};
+
 async function callModel(
   apiKey: string,
   model: string,
@@ -86,6 +102,12 @@ export const askSupportAI = createServerFn({ method: "POST" })
     const messages = cleanMessages(Array.isArray(data?.messages) ? data.messages : []);
     if (messages.length <= 1)
       return { ok: false, error: "Escreve a tua mensagem para começarmos." };
+
+    if (!allowRequest())
+      return {
+        ok: false,
+        error: "Demasiadas mensagens neste minuto. Um membro da equipa responde em breve.",
+      };
 
     if (Date.now() >= primaryRetryAt) {
       const primary = await callModel(apiKey, PRIMARY_MODEL, messages);

@@ -28,7 +28,7 @@ const SECTIONS: { id: string; title: string; paragraphs: string[]; items?: strin
     title: "2. Serviços prestados",
     paragraphs: ["A AlphaGamer disponibiliza produtos e serviços digitais e físicos:"],
     items: [
-      "Recargas e gift cards para jogos (Free Fire, PUBG Mobile, Roblox, eFootball, Call of Duty, Clash Royale, EA FC 27, Mobile Legends).",
+      "Recargas e gift cards para jogos (Free Fire África, Free Fire Brasil, eFootball IOS, PUBG Mobile e Roblox).",
       "Compra e venda de contas de jogos, com acompanhamento da equipa.",
       "Telemóveis em stock, com entrega para todas as províncias e distritos.",
       "Suporte ao cliente por chat e WhatsApp.",

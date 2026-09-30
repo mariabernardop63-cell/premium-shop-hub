@@ -106,7 +106,7 @@ export type AdminOrder = {
 export type CreateOrderInput = {
   userId: string | null;
   ref: string;
-  kind: "produto" | "recarga" | "conta";
+  kind: "produto" | "recarga" | "conta" | "venda";
   item: { id: string; name: string; subtitle?: string | undefined; image?: string | undefined };
   qty: number;
   unitPrice: number;
@@ -177,6 +177,25 @@ export const fetchProfiles = () =>
   selectAll<ProfileAccount>("profiles", { column: "created_at", ascending: false });
 export const fetchOrders = () =>
   selectAll<AdminOrder>("orders", { column: "created_at", ascending: false });
+
+/**
+ * Encomendas de um único utilizador — usado em componentes públicos para não
+ * puxar a tabela inteira (com dados de outros clientes) para o browser.
+ */
+export async function fetchUserOrders(userId: string): Promise<AdminOrder[] | null> {
+  if (!userId) return [];
+  try {
+    const { data, error } = await supabase
+      .from("orders")
+      .select("*")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false });
+    if (error) return null;
+    return (data ?? []) as AdminOrder[];
+  } catch {
+    return null;
+  }
+}
 
 const toSpecs = (value: unknown): Spec[] => {
   if (Array.isArray(value)) return value as Spec[];
@@ -344,6 +363,20 @@ export async function createOrder(input: CreateOrderInput): Promise<DbResult> {
       proof_image_url: input.proofImageUrl || null,
       note: input.note || null,
     });
+    if (error) return { ok: false, error: message(error) };
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: message(error) };
+  }
+}
+
+/** Marca uma conta como vendida — fica listada, mas deixa de poder ser comprada. */
+export async function markAccountSold(id: string): Promise<DbResult> {
+  try {
+    const { error } = await supabase
+      .from("accounts")
+      .update({ status: "vendida", updated_at: new Date().toISOString() })
+      .eq("id", id);
     if (error) return { ok: false, error: message(error) };
     return { ok: true };
   } catch (error) {
