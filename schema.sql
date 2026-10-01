@@ -34,6 +34,33 @@ security definer
 set search_path = public
 as $$
 begin
+  -- Perfil só nasce se o email já vier confirmado (autoconfirm).
+  if new.email_confirmed_at is not null then
+    insert into public.profiles (id, full_name, avatar_url, email)
+    values (
+      new.id,
+      coalesce(new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'name'),
+      new.raw_user_meta_data ->> 'avatar_url',
+      new.email
+    )
+    on conflict (id) do update set email = excluded.email;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+create or replace function public.handle_user_confirmed()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
   insert into public.profiles (id, full_name, avatar_url, email)
   values (
     new.id,
@@ -46,10 +73,12 @@ begin
 end;
 $$;
 
-drop trigger if exists on_auth_user_created on auth.users;
-create trigger on_auth_user_created
-  after insert on auth.users
-  for each row execute function public.handle_new_user();
+drop trigger if exists on_auth_user_confirmed on auth.users;
+create trigger on_auth_user_confirmed
+  after update of email_confirmed_at on auth.users
+  for each row
+  when (old.email_confirmed_at is null and new.email_confirmed_at is not null)
+  execute function public.handle_user_confirmed();
 
 create or replace function public.sync_profile_email()
 returns trigger
@@ -317,6 +346,21 @@ create trigger chat_messages_touch_updated_at
 create index if not exists chat_messages_created_idx on public.chat_messages (created_at desc);
 
 alter table public.chat_messages replica identity full;
+
+-- Janela de 2 dias do chat de grupo: o cliente mostra só ontem + hoje e este
+-- job apaga do que tiver mais de 48h, para a tabela não acumular mensagens.
+create extension if not exists pg_cron;
+do $$
+begin
+  perform cron.unschedule('purge-old-chat-messages');
+exception when others then
+  null;
+end $$;
+select cron.schedule(
+  'purge-old-chat-messages',
+  '45 1 * * *',
+  $$delete from public.chat_messages where created_at < now() - interval '48 hours'$$
+);
 
 create table if not exists public.support_sessions (
   id text primary key,

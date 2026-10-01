@@ -15,7 +15,13 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { fetchProfiles, isOnline, type ProfileAccount } from "@/lib/db";
-import { fetchChatMessages, sendChatMessage, subscribeLive, type ChatMessageRow } from "@/lib/chat";
+import {
+  chatWindowStart,
+  fetchChatMessages,
+  sendChatMessage,
+  subscribeLive,
+  type ChatMessageRow,
+} from "@/lib/chat";
 import { useSteadyFlag } from "@/lib/use-steady-flag";
 import { cn } from "@/lib/utils";
 
@@ -277,6 +283,10 @@ export function GroupChat({
   const memberCount =
     members.filter((entry) => entry.id !== user?.id).length + (user ? 1 : 0) + FAKE_MEMBERS;
 
+  // Janela rolante de 2 dias: só ontem + hoje ficam visíveis no grupo.
+  const windowStart = chatWindowStart().getTime();
+  const visibleRows = rows?.filter((row) => Date.parse(row.created_at) >= windowStart) ?? null;
+
   const memberOf = (row: ChatMessageRow): Member => {
     if (row.author_id && row.author_id === user?.id) return me;
     const found = members.find((entry) => entry.id === row.author_id);
@@ -491,7 +501,7 @@ export function GroupChat({
                     </div>
                   )}
 
-                  {rows !== null && rows.length === 0 && !showSetup && (
+                  {visibleRows !== null && visibleRows.length === 0 && !showSetup && (
                     <div className="mx-auto mt-6 max-w-[30ch] text-center">
                       <p className="text-sm text-[#8696a0]">
                         Ainda não há mensagens. Diz olá à comunidade 👋
@@ -499,13 +509,13 @@ export function GroupChat({
                     </div>
                   )}
 
-                  {rows?.map((row, index) => {
+                  {visibleRows?.map((row, index) => {
                     const mine = !!row.author_id && row.author_id === user?.id;
                     const pending = mine && pendingIds.includes(row.id);
                     const author = memberOf(row);
                     const day = dayOf(row.created_at);
-                    const prev = rows[index - 1];
-                    const next = rows[index + 1];
+                    const prev = visibleRows[index - 1];
+                    const next = visibleRows[index + 1];
                     const prevDay = prev ? dayOf(prev.created_at) : null;
                     const prevAuthor = prev?.author_id ?? null;
                     const nextAuthor = next?.author_id ?? null;

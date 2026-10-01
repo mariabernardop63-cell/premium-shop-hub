@@ -1,4 +1,5 @@
 import type { Account, Phone } from "@/lib/catalog";
+import { compressImage } from "@/lib/image";
 import { publicSupabase, supabase } from "@/lib/supabase";
 
 export type Spec = { label: string; value: string };
@@ -406,11 +407,12 @@ export async function updateOrder(id: string, patch: Partial<AdminOrder>): Promi
 
 export async function uploadProof(file: File, ref: string): Promise<string | null> {
   try {
-    const extension = (file.name.split(".").pop() ?? "jpg").toLowerCase();
+    const image = await compressImage(file, { maxEdge: 1600, quality: 0.8 });
+    const extension = image.name.split(".").pop() ?? "jpg";
     const path = `${ref}-${Date.now()}.${extension}`;
     const { error } = await supabase.storage
       .from("proofs")
-      .upload(path, file, { upsert: true, contentType: file.type });
+      .upload(path, image, { upsert: true, contentType: image.type || "image/jpeg" });
     if (error) return null;
     const {
       data: { publicUrl },

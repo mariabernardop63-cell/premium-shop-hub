@@ -3,6 +3,8 @@ import { ArrowLeft, Bot, CheckCheck, Paperclip, Send, ShieldCheck, Smile, X } fr
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { askSupportAI } from "@/lib/ai";
+import { makeReference, methodLabel } from "@/lib/checkout";
+import { games, packageGameName, packages } from "@/lib/catalog";
 import {
   ensureSupportSession,
   fetchSupportMessages,
@@ -12,6 +14,7 @@ import {
   type SupportMessageRow,
   type SupportSessionRow,
 } from "@/lib/chat";
+import { createOrder, fetchUserOrders } from "@/lib/db";
 import { useSteadyFlag } from "@/lib/use-steady-flag";
 import { cn } from "@/lib/utils";
 
@@ -32,8 +35,127 @@ const stamp = (iso: string) => {
 };
 
 const SENDER_LABEL: Record<string, string> = {
-  ai: "Assistente IA",
+  ai: "SUPORTE AG",
   admin: "Suporte de admin",
+};
+
+/** Marcador emitido pelo assistente quando o cliente confirma um pedido. */
+const ORDER_MARKER = /\[CRIAR_PEDIDO\|([^\]]+)\]/i;
+
+/** Resolve "Free Fire África" / "free-fire" para o id do jogo do catálogo. */
+const resolveGameId = (value: string): string | undefined => {
+  const key = value.trim().toLowerCase();
+  if (!key) return undefined;
+  return games.find(
+    (game) =>
+      game.id !== "tudo" && (game.id.toLowerCase() === key || game.name.toLowerCase() === key),
+  )?.id;
+};
+
+/** Histórico de pedidos do cliente, enviado ao assistente a cada pergunta. */
+const ordersContext = async (
+  userId: string,
+  userName: string,
+  userEmail: string | null,
+): Promise<string> => {
+  const header = `Cliente: ${userName}${userEmail ? ` · ${userEmail}` : ""}`;
+  try {
+    const orders = await fetchUserOrders(userId);
+    if (orders === null) return `${header}\nPedidos: indisponíveis de momento.`;
+    if (orders.length === 0) return `${header}\nPedidos: ainda nenhum pedido.`;
+    const lines = orders.slice(0, 12).map((order) => {
+      const when = new Date(order.created_at).toLocaleDateString("pt-PT", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+      });
+      return `• ref ${order.ref || order.id.slice(0, 8)} · ${order.item_name || order.title || "pedido"} · ${order.qty ?? 1}un · ${order.amount ?? 0} MT · estado: ${order.status || "pendente"} · ${when}`;
+    });
+    return `${header}\nPedidos (${orders.length}):\n${lines.join("\n")}`;
+  } catch {
+    return `${header}\nPedidos: não foi possível carregar.`;
+  }
+};
+
+/** Cria o pedido real quando o assistente emite o marcador e devolve o texto limpo. */
+const resolveOrderMarker = async (
+  reply: string,
+  userId: string | null,
+  userName: string,
+  userEmail: string | null,
+  userPhone: string,
+): Promise<string> => {
+  const match = reply.match(ORDER_MARKER);
+  if (!match?.[1]) return reply;
+  const clean = reply.replace(ORDER_MARKER, "").trim();
+  const [gameKey = "", pkgKey = "", idInGame = "", payKey = ""] = match[1]
+    .split("|")
+    .map((part) => part.trim());
+
+  const fallback = (text: string) => (clean ? `${clean}\n\n${text}` : text);
+
+  if (!userId) {
+    return fallback(
+      "Para criar o pedido em teu nome precisas de iniciar sessão. Entra na tua conta e confirma outra vez, que eu trato do resto.",
+    );
+  }
+
+  const key = (value: string) => value.trim().toLowerCase();
+  const gameId = resolveGameId(gameKey);
+  const pkg =
+    packages.find((item) => key(item.id) === key(pkgKey)) ??
+    packages.find(
+      (item) => key(item.name) === key(pkgKey) && (gameId ? item.game === gameId : true),
+    ) ??
+    packages.find((item) => key(item.name) === key(pkgKey));
+
+  if (!pkg) {
+    return fallback(
+      "Não consegui identificar o pacote no catálogo. Diz-me outra vez o pacote exacto (ex.: 100 Diamantes).",
+    );
+  }
+
+  const unitPrice = Number(pkg.price.replace(/\./g, "").replace(/[^\d]/g, ""));
+  if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+    return fallback("Não consegui confirmar o preço do pacote. A equipa responde já já.");
+  }
+
+  const op = key(payKey).startsWith("e") ? "emola" : "mpesa";
+  const ref = makeReference();
+  const result = await createOrder({
+    userId,
+    ref,
+    kind: "recarga",
+    item: {
+      id: pkg.id,
+      name: `${pkg.name} · ${packageGameName(pkg)}`,
+      subtitle: packageGameName(pkg),
+    },
+    qty: 1,
+    unitPrice,
+    freight: 0,
+    amount: unitPrice,
+    buyerName: userName,
+    buyerEmail: userEmail,
+    buyerPhone: userPhone || "",
+    gameId: gameId ?? pkg.game,
+    paymentMethod: methodLabel(op),
+    note: `ID no jogo: ${idInGame || "?"} · pedido criado pelo SUPORTE AG.`,
+  });
+
+  if (!result.ok) {
+    return fallback(
+      "Não consegui guardar o pedido agora — um membro da equipa entra aqui mesmo e finaliza contigo.",
+    );
+  }
+
+  const created = [
+    "✅ Pedido criado em teu nome.",
+    `Referência: ${ref}`,
+    `${packageGameName(pkg)} · ${pkg.name} · ${unitPrice} MT · ${methodLabel(op)}`,
+    "Estado: pendente — estamos a aguardar a verificação da equipa, não demora.",
+  ].join("\n");
+  return clean ? `${clean}\n\n${created}` : created;
 };
 
 export function SupportChat({
@@ -192,23 +314,35 @@ export function SupportChat({
 
     if (session.ai_enabled) {
       setTypingCount((count) => count + 1);
-      void askSupportAI({ data: { messages: history } })
+      void (async () => {
+        const context = userId ? await ordersContext(userId, userName, userEmail) : undefined;
+        return askSupportAI({ data: { messages: history, context } });
+      })()
         .then(async (ai) => {
           if (ai.ok && ai.reply) {
+            const body = ORDER_MARKER.test(ai.reply)
+              ? await resolveOrderMarker(
+                  ai.reply,
+                  userId,
+                  userName,
+                  userEmail,
+                  profile?.phone ?? "",
+                )
+              : ai.reply;
             const reply: SupportMessageRow = {
               id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
               session_id: session.id,
               sender: "ai",
-              body: ai.reply,
+              body,
               created_at: new Date().toISOString(),
             };
             setMessages((prev) => [...(prev ?? []), reply]);
-            await sendSupportMessage(session.id, "ai", ai.reply);
+            await sendSupportMessage(session.id, "ai", body);
           } else {
             setNotice(ai.error ?? "O assistente não está disponível de momento.");
           }
         })
-        .catch(() => undefined)
+        .catch(() => setNotice("Não consegui responder agora. Escreve outra vez, por favor."))
         .finally(() => setTypingCount((count) => Math.max(0, count - 1)));
     }
 

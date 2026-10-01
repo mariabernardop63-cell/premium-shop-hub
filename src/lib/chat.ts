@@ -1,3 +1,4 @@
+import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import type { DbResult } from "@/lib/db";
 
@@ -63,11 +64,24 @@ export function sessionIdFor(user: { id: string } | null): string {
   return user ? `sup-${user.id}` : visitorSessionId();
 }
 
+/**
+ * Início da janela rolante de 2 dias (ontem + hoje, hora local do cliente):
+ * mensagens mais antigas deixam de ser visíveis — e são apagadas da BD pelo
+ * job `purge-old-chat-messages` (pg_cron).
+ */
+export function chatWindowStart(): Date {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - 1);
+  return start;
+}
+
 export async function fetchChatMessages(limit = 300): Promise<ChatMessageRow[] | null> {
   try {
     const { data, error } = await supabase
       .from("chat_messages")
       .select("*")
+      .gte("created_at", chatWindowStart().toISOString())
       .order("created_at", { ascending: true })
       .limit(limit);
     if (error) return null;
@@ -249,29 +263,97 @@ export function subscribeLive(
   debounceMs = 500,
 ): () => void {
   if (typeof window === "undefined") return () => undefined;
+
   let timer: number | undefined;
+  let retryTimer: number | undefined;
+  let channel: RealtimeChannel | null = null;
+  let attempt = 0;
+  let stopped = false;
+
   const fire = () => {
     window.clearTimeout(timer);
     timer = window.setTimeout(() => {
       timer = undefined;
-      onChange();
+      if (!stopped) onChange();
     }, debounceMs);
   };
-  try {
-    const channel = supabase.channel(
-      `live-${tables.join("-")}-${Math.random().toString(36).slice(2, 8)}`,
-    );
-    tables.forEach((table) => {
-      channel.on("postgres_changes", { event: "*", schema: "public", table }, fire);
-    });
-    channel.subscribe();
-    return () => {
-      window.clearTimeout(timer);
-      void supabase.removeChannel(channel);
-    };
-  } catch {
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }
+
+  const dropChannel = () => {
+    const current = channel;
+    channel = null;
+    if (current) {
+      try {
+        void supabase.removeChannel(current);
+      } catch {
+        /* já removido */
+      }
+    }
+  };
+
+  const scheduleReconnect = () => {
+    if (stopped || retryTimer !== undefined) return;
+    attempt += 1;
+    // espera progressiva (1s, 2s, 4s… até 30s) para não martelar o servidor.
+    const delay = Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5));
+    retryTimer = window.setTimeout(() => {
+      retryTimer = undefined;
+      connect();
+    }, delay);
+  };
+
+  const connect = () => {
+    if (stopped) return;
+    dropChannel();
+    try {
+      const next = supabase.channel(
+        `live-${tables.join("-")}-${Math.random().toString(36).slice(2, 8)}`,
+      );
+      tables.forEach((table) => {
+        next.on("postgres_changes", { event: "*", schema: "public", table }, fire);
+      });
+      channel = next;
+      next.subscribe((status) => {
+        // ignora callbacks de canais já substituídos ou destruídos.
+        if (stopped || channel !== next) return;
+        if (status === "SUBSCRIBED") {
+          const recovered = attempt > 0;
+          attempt = 0;
+          // ao religar, actualiza de uma vez: eventos emitidos durante a queda
+          // não chegaram ao cliente.
+          if (recovered) fire();
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          scheduleReconnect();
+        }
+      });
+    } catch {
+      scheduleReconnect();
+    }
+  };
+
+  /**
+   * O socket pode morrer em silêncio (computador a dormir, rede a mudar,
+   * separador em segundo plano). Quando o separador volta a ficar visível ou a
+   * rede regressa, religa o canal e actualiza os dados de uma vez.
+   */
+  const revive = () => {
+    if (stopped || document.visibilityState === "hidden") return;
+    attempt = 0;
+    window.clearTimeout(retryTimer);
+    retryTimer = undefined;
+    connect();
+    fire();
+  };
+  document.addEventListener("visibilitychange", revive);
+  window.addEventListener("online", revive);
+
+  connect();
+
+  return () => {
+    stopped = true;
+    window.clearTimeout(timer);
+    window.clearTimeout(retryTimer);
+    document.removeEventListener("visibilitychange", revive);
+    window.removeEventListener("online", revive);
+    dropChannel();
+  };
 }

@@ -331,28 +331,32 @@ function AccountsSkeleton() {
 
 function AccountsNotice({ sold, total }: { sold: number; total: number }) {
   const soldOut = sold === 0 && total > 0;
+  const soldCount = total - sold;
+  const soldLabel = soldCount > 30 ? `${soldCount} vendidas` : "mais de 30 vendidas";
   return (
     <section className="rounded-xl border border-accent/35 bg-accent/10 p-4 sm:p-5">
       <p className="font-mono text-[11px] uppercase tracking-widest text-accent">
         Informação da equipa
       </p>
       <p className="mt-1.5 font-display text-base font-semibold">
-        {soldOut ? "Todas as contas foram vendidas" : "A maioria das contas já foi vendida"}
+        {soldOut ? "Todas as contas foram vendidas" : "Já vendemos mais de 30 contas"}
       </p>
       <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
         {total > 0
-          ? `Já entregámos ${total} contas a clientes — restam apenas ${sold} disponíveis de momento.`
+          ? `Já entregámos mais de 30 contas a clientes — de momento restam apenas ${sold} ${
+              sold === 1 ? "conta disponível" : "contas disponíveis"
+            }.`
           : "Estamos a repor o catálogo."}{" "}
-        O administrador acrescenta amanhã mais de{" "}
-        <strong className="text-foreground">30 contas Free Fire</strong>, por isso volta em breve ou
-        fala connosco no chat para reservares a tua.
+        Amanhã acrescentamos mais <strong className="text-foreground">20 contas Free Fire</strong>{" "}
+        que ainda estão a ser validadas e verificadas, por isso volta em breve ou fala connosco no
+        chat para reservares a tua.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <span className="rounded-full border border-accent/40 bg-background px-3 py-1 font-mono text-[11px] text-muted-foreground">
-          {sold} disponíveis
+          {sold} {sold === 1 ? "disponível" : "disponíveis"}
         </span>
         <span className="rounded-full border border-border bg-background px-3 py-1 font-mono text-[11px] text-muted-foreground">
-          {total - sold} vendidas
+          {soldLabel}
         </span>
       </div>
     </section>

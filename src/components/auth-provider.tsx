@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from "react";
 import { subscribeLive } from "@/lib/chat";
 import { touchPresence } from "@/lib/db";
+import { compressImage } from "@/lib/image";
 import { authErrorMessage, supabase } from "@/lib/supabase";
 import type { OrderRow, ProfileRow } from "@/lib/supabase";
 
@@ -245,11 +246,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       async uploadAvatar(file) {
         if (!user) return { ok: false, error: "Precisas de iniciar sessão." };
-        const extension = file.name.split(".").pop() ?? "png";
+        const image = await compressImage(file, { maxEdge: 512, quality: 0.82 });
+        const extension = image.name.split(".").pop() ?? "jpg";
         const path = `${user.id}/avatar-${Date.now()}.${extension}`;
         const { error: uploadError } = await supabase.storage
           .from("avatars")
-          .upload(path, file, { upsert: true, contentType: file.type });
+          .upload(path, image, { upsert: true, contentType: image.type || "image/jpeg" });
         if (uploadError) return { ok: false, error: authErrorMessage(uploadError) };
         const {
           data: { publicUrl },

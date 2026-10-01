@@ -8,6 +8,8 @@
 --   Authentication -> Email templates: os modelos
 --   "Confirm signup" e "Reset password" têm de conter {{ .Token }}
 --   (é o código de 6 dígitos que enviamos no registo/recuperação).
+-- Nota: o perfil só é criado DEPOIS de o email ser confirmado;
+-- contas nunca confirmadas são apagadas automaticamente ao fim de 1h.
 -- ============================================================
 
 -- 1) Tabela de perfis ----------------------------------------
@@ -15,6 +17,7 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   full_name text,
   phone text,
+  email text,
   avatar_url text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -43,7 +46,9 @@ create policy "profiles_delete_own"
   on public.profiles for delete
   using (auth.uid() = id);
 
--- 2) Cria automaticamente o perfil quando o utilizador se regista
+-- 2) O perfil só nasce quando o email é confirmado
+-- (no registo fica apenas a linha "pendente" em auth.users, sem sessão
+--  e sem perfil; se nunca for confirmada, é apagada ao fim de 1 hora)
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -51,13 +56,17 @@ security definer
 set search_path = public
 as $$
 begin
-  insert into public.profiles (id, full_name, avatar_url)
-  values (
-    new.id,
-    coalesce(new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'name'),
-    new.raw_user_meta_data ->> 'avatar_url'
-  )
-  on conflict (id) do nothing;
+  -- Só cria perfil se o email já vier confirmado (autoconfirm ligado).
+  if new.email_confirmed_at is not null then
+    insert into public.profiles (id, full_name, avatar_url, email)
+    values (
+      new.id,
+      coalesce(new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'name'),
+      new.raw_user_meta_data ->> 'avatar_url',
+      new.email
+    )
+    on conflict (id) do update set email = excluded.email;
+  end if;
   return new;
 end;
 $$;
@@ -66,6 +75,61 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
+
+create or replace function public.handle_user_confirmed()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.profiles (id, full_name, avatar_url, email)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'name'),
+    new.raw_user_meta_data ->> 'avatar_url',
+    new.email
+  )
+  on conflict (id) do update set email = excluded.email;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_confirmed on auth.users;
+create trigger on_auth_user_confirmed
+  after update of email_confirmed_at on auth.users
+  for each row
+  when (old.email_confirmed_at is null and new.email_confirmed_at is not null)
+  execute function public.handle_user_confirmed();
+
+-- 2b) Limpeza automática: apaga contas nunca confirmadas (a cada 30 min)
+create extension if not exists pg_cron;
+do $$
+begin
+  perform cron.unschedule('purge-unconfirmed-users');
+exception when others then
+  null;
+end $$;
+select cron.schedule(
+  'purge-unconfirmed-users',
+  '*/30 * * * *',
+  $$delete from auth.users where email_confirmed_at is null and created_at < now() - interval '1 hour'$$
+);
+
+-- 2c) Janela de 2 dias do chat de grupo: apaga mensagens com mais de 48h
+-- (o cliente já deixa de as mostrar — janela ontem+hoje — e isto evita
+-- acumulação de mensagens na tabela)
+do $$
+begin
+  perform cron.unschedule('purge-old-chat-messages');
+exception when others then
+  null;
+end $$;
+select cron.schedule(
+  'purge-old-chat-messages',
+  '45 1 * * *',
+  $$delete from public.chat_messages where created_at < now() - interval '48 hours'$$
+);
 
 -- 3) Histórico de pedidos (usado no perfil: histórico + total gasto)
 create table if not exists public.orders (

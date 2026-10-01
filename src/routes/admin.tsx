@@ -204,6 +204,45 @@ const initials = (name: string) =>
     .join("")
     .toUpperCase();
 
+/** Avatar do utilizador — mostra a foto de perfil quando existe, senão iniciais. */
+function UserAvatar({
+  name,
+  src,
+  className = "size-9",
+  onlineDot = false,
+}: {
+  name: string;
+  src?: string | null;
+  className?: string;
+  onlineDot?: boolean;
+}) {
+  return (
+    <span
+      className={cn(
+        "relative grid shrink-0 place-items-center rounded-full bg-surface-2 font-semibold text-muted-foreground",
+        className,
+      )}
+    >
+      {initials(name || "AG")}
+      {src && (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          onError={(event) => {
+            // foto removida/inválida: fica só as iniciais por baixo.
+            event.currentTarget.style.display = "none";
+          }}
+          className="absolute inset-0 size-full rounded-full object-cover"
+        />
+      )}
+      {onlineDot && (
+        <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-surface bg-[#0f9d58]" />
+      )}
+    </span>
+  );
+}
+
 const formatPhone = (value: string | null | undefined) => {
   if (!value) return null;
   const digits = value.replace(/\D/g, "");
@@ -1027,6 +1066,7 @@ function UsersPanel() {
       id: person.id,
       name: person.full_name?.trim() || person.email?.split("@")[0] || "Sem nome",
       email: person.email ?? "—",
+      avatar: person.avatar_url ?? null,
       since: formatDay(person.created_at),
       orders: byUser.get(person.id)?.count ?? 0,
       spent: byUser.get(person.id)?.spent ?? 0,
@@ -1058,10 +1098,7 @@ function UsersPanel() {
                 key={person.id}
                 className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-background"
               >
-                <span className="relative grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 font-semibold text-muted-foreground">
-                  {initials(person.name)}
-                  <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-surface bg-[#0f9d58]" />
-                </span>
+                <UserAvatar name={person.name} src={person.avatar} onlineDot />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{person.name}</span>
                   <span className="block truncate text-[11px] text-muted-foreground">
@@ -1125,8 +1162,19 @@ function UsersPanel() {
                 {filtered.map((person) => (
                   <tr key={person.id} className="transition-colors hover:bg-background/70">
                     <td className="px-4 py-3 sm:px-5">
-                      <p className="font-medium">{person.name}</p>
-                      <p className="text-[11px] text-muted-foreground">{person.email}</p>
+                      <span className="flex items-center gap-3">
+                        <UserAvatar
+                          name={person.name}
+                          src={person.avatar}
+                          className="size-9 text-xs"
+                        />
+                        <span className="min-w-0">
+                          <p className="truncate font-medium">{person.name}</p>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            {person.email}
+                          </p>
+                        </span>
+                      </span>
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
                       {person.since}
@@ -1214,6 +1262,13 @@ function OrdersTable({
   compact?: boolean;
   onSelect?: (order: OrderView) => void;
 }) {
+  const { profiles } = useAdminData();
+  const avatarByUser = useMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const person of profiles ?? []) map.set(person.id, person.avatar_url ?? null);
+    return map;
+  }, [profiles]);
+
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[720px] text-sm">
@@ -1245,7 +1300,18 @@ function OrdersTable({
                   {KIND_LABEL[order.kind]}
                 </span>
               </td>
-              {!compact && <td className="px-4 py-3 text-muted-foreground">{order.buyer}</td>}
+              {!compact && (
+                <td className="px-4 py-3">
+                  <span className="flex items-center gap-2.5 text-muted-foreground">
+                    <UserAvatar
+                      name={order.buyer}
+                      src={order.raw.user_id ? (avatarByUser.get(order.raw.user_id) ?? null) : null}
+                      className="size-7 text-[10px]"
+                    />
+                    <span className="min-w-0 truncate">{order.buyer}</span>
+                  </span>
+                </td>
+              )}
               <td className="px-4 py-3 text-right font-mono">{formatMT(order.amount)}</td>
               {!compact && <td className="px-4 py-3 text-muted-foreground">{order.method}</td>}
               <td className="px-4 py-3">
@@ -3638,9 +3704,11 @@ function MessagesPanel() {
                     disabled={opening !== null}
                     className="flex w-full items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5 text-left transition-colors hover:border-primary/50 disabled:opacity-60"
                   >
-                    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-surface-2 text-xs font-semibold">
-                      {initials(profile.full_name || profile.email || "C")}
-                    </span>
+                    <UserAvatar
+                      name={profile.full_name || profile.email || "C"}
+                      src={profile.avatar_url ?? null}
+                      className="size-8 text-xs"
+                    />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">
                         {profile.full_name || "Sem nome"}
