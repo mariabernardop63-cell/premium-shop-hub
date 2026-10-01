@@ -83,10 +83,10 @@ function HomeContent() {
         <div className="relative z-10 mx-auto w-full max-w-6xl px-4 pb-12 pt-24 sm:px-6 md:pb-20 md:pt-28">
           <div className="animate-rise max-w-3xl">
             <div className="flex items-center justify-center gap-2.5 md:justify-start md:gap-5">
-              <h1 className="max-w-[14ch] text-balance text-center font-display text-4xl font-bold leading-[1.02] sm:text-5xl md:max-w-3xl md:text-left lg:text-7xl">
+              <h1 className="min-w-0 text-balance text-center font-display text-[clamp(1.5rem,6.5vw,4.5rem)] font-bold leading-[1.06] md:max-w-3xl md:text-left">
                 O teu universo gamer começa na <span className="text-primary">AlphaGamer.</span>
               </h1>
-              <HeroDiamond className="size-[4rem] min-[340px]:size-[4.5rem] md:hidden" />
+              <HeroDiamond className="size-[4rem] shrink-0 min-[340px]:size-[4.5rem] md:hidden" />
             </div>
             <p className="mt-5 hidden max-w-[48ch] text-base text-hero-muted sm:text-lg md:block">
               Recargas, gift cards e contas de Free Fire com compra protegida e suporte que responde
