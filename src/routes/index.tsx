@@ -3,6 +3,7 @@ import { ArrowRight, Coins, Gem, Gift } from "lucide-react";
 import { FeaturedAccounts } from "@/components/featured-accounts";
 import { HeroDiamond } from "@/components/hero-diamond";
 import { HeroOffers } from "@/components/hero-offers";
+import { LikeButton } from "@/components/like-button";
 import { ProductPhoto } from "@/components/product-photo";
 import { SellAccountButton } from "@/components/sell-account";
 import { useChrome } from "@/components/chrome-context";
@@ -288,8 +289,11 @@ function HomeContent() {
                   <p className="mt-1 font-mono text-[11px] text-muted-foreground">{phone.detail}</p>
                   <div className="mt-auto flex items-end justify-between gap-2 pt-3 sm:gap-3 sm:pt-4">
                     <p className="font-display text-lg font-bold sm:text-xl">{phone.price}</p>
-                    <span className="inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity group-hover:opacity-90">
-                      Comprar
+                    <span className="flex items-center gap-1">
+                      <LikeButton targetType="produto" targetId={phone.id} className="px-1" />
+                      <span className="inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity group-hover:opacity-90">
+                        Comprar
+                      </span>
                     </span>
                   </div>
                 </div>
@@ -326,13 +330,20 @@ function HomeContent() {
             </h2>
             <div className="space-y-4 text-muted-foreground">
               <p>
-                A AlphaGamer é uma plataforma registada no mercado moçambicano, criada para tornar a
-                compra, venda e participação no universo gamer mais segura e acessível.
+                A AlphaGamer é uma plataforma moçambicana criada para tornar a compra, venda e
+                participação no universo gamer mais segura e acessível. Aqui encontras contas de
+                jogos, recargas digitais e telemóveis num único lugar, com pagamento local por
+                M-Pesa ou e-Mola.
               </p>
               <p>
-                Foi fundada por Thiago Helio, empresário moçambicano ligado a várias empresas e com
-                reputação no setor. A nossa prioridade é construir relações de confiança com cada
-                jogador.
+                Cada compra passa pela plataforma: o pagamento é confirmado pela equipa, a entrega é
+                acompanhada no chat e as negociações de contas são mediadas por pessoas reais. Sem
+                rulas, sem pagamentos "à cegas", sem surpresas.
+              </p>
+              <p>
+                A nossa prioridade é construir relações de confiança com cada jogador — suporte
+                honesto, preços claros e uma comunidade onde saberes que estás a comprar bem faz
+                parte da experiência.
               </p>
             </div>
           </div>

@@ -15,14 +15,15 @@ import { AuthScreen } from "@/components/auth-screen";
 import { WhatsAppIcon } from "@/components/brand-icons";
 import { ChromeContext, type AuthMode } from "@/components/chrome-context";
 import { Checkout } from "@/components/checkout";
-import { CampaignModal } from "@/components/campaign-modal";
+import { InviteModal } from "@/components/invite-modal";
 import { GroupChat } from "@/components/group-chat";
 import { ProfileModal } from "@/components/profile-modal";
 import { RouteSkeleton } from "@/components/route-skeleton";
 import { SupportChat } from "@/components/support-chat";
 import { usePageTransition } from "@/hooks/use-page-transition";
-import { whatsappLink } from "@/lib/catalog";
+import { avatarColorFor } from "@/lib/avatar";
 import type { CheckoutItem } from "@/lib/checkout";
+import { fetchSiteSettings } from "@/lib/db";
 import { supabase } from "@/lib/supabase";
 
 const NAV_ITEMS = [
@@ -69,6 +70,7 @@ function AvatarButton({
       onClick={onClick}
       aria-label="Abrir perfil"
       className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-surface-2 font-semibold text-foreground ring-1 ring-inset ring-border transition-colors hover:ring-primary/60"
+      style={avatarUrl ? undefined : { background: avatarColorFor(name || "AG"), color: "#fff" }}
     >
       {avatarUrl ? (
         <img src={avatarUrl} alt="" className="size-full object-cover" />
@@ -141,6 +143,20 @@ export function SiteChrome({ children }: { children: ReactNode }) {
   }, [location.pathname]);
 
   const [navScrolled, setNavScrolled] = useState(false);
+  // Contactos e horário do rodapé — o admin edita em Painel → Site.
+  const [site, setSite] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let alive = true;
+    fetchSiteSettings()
+      .then((values) => {
+        if (alive) setSite(values);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
   const detailParts = location.pathname.split("/").filter(Boolean);
   const navDetail =
     (detailParts[0] === "acc" || detailParts[0] === "loja") && detailParts.length >= 2;
@@ -203,11 +219,14 @@ export function SiteChrome({ children }: { children: ReactNode }) {
   // O grupo é aberto a qualquer visitante: é o canal público da comunidade.
   const openGroupChat = () => setGroupOpen(true);
 
-  // Checkout de convidado — não exige sessão, o pagamento é sempre por telemóvel.
-  const openCheckout = (item: CheckoutItem) => {
-    setCheckoutItem(item);
-    setCheckoutOpen(true);
-  };
+  // Checkout só para utilizadores registados: quem clica em "Comprar" sem
+  // sessão recebe o ecrã de login e, depois de entrar (ou criar conta), o
+  // checkout abre exactamente onde estava — a acção fica pendente.
+  const openCheckout = (item: CheckoutItem) =>
+    requireAuth(() => {
+      setCheckoutItem(item);
+      setCheckoutOpen(true);
+    });
 
   useEffect(() => {
     if (!user || !authOpen || authHold) return;
@@ -247,10 +266,20 @@ export function SiteChrome({ children }: { children: ReactNode }) {
     profile?.full_name ?? (user?.user_metadata?.["full_name"] as string | undefined) ?? "";
   const avatarUrl = profile?.avatar_url ?? null;
 
+  // Rodapé: contactos editáveis pelo admin (Painel → Site).
+  const footerPhone = site["phone"] || "+258 83 503 0915";
+  const footerEmail = site["email"] || SUPPORT_EMAIL;
+  const footerAddress = site["address"] || "Maputo, Moçambique";
+  const footerHours = site["hours"] || "Seg – Sáb a partir das 8h · suporte sempre disponível";
+  const footerWhats = `https://wa.me/${footerPhone.replace(/\D/g, "")}?text=${encodeURIComponent(
+    "Olá AlphaGamer! Preciso de ajuda com um pedido.",
+  )}`;
+
   const chromeValue = {
     openChat,
     openGroupChat,
     openCheckout,
+    openProfile: () => setProfileOpen(true),
     startAuth,
     requireAuth,
     setBuyBar,
@@ -441,29 +470,29 @@ export function SiteChrome({ children }: { children: ReactNode }) {
                 <ul className="mt-3 space-y-2.5 text-sm text-muted-foreground">
                   <li>
                     <a
-                      href={whatsappLink("Olá AlphaGamer! Preciso de ajuda com um pedido.")}
+                      href={footerWhats}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="flex items-start gap-2 transition-colors hover:text-foreground"
                     >
                       <Phone size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
-                      <span>+258 83 503 0915</span>
+                      <span>{footerPhone}</span>
                     </a>
                   </li>
                   <li>
                     <a
-                      href={`mailto:${SUPPORT_EMAIL}`}
+                      href={`mailto:${footerEmail}`}
                       className="flex items-start gap-2 transition-colors hover:text-foreground"
                     >
                       <Mail size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
-                      <span className="break-all">{SUPPORT_EMAIL}</span>
+                      <span className="break-all">{footerEmail}</span>
                     </a>
                   </li>
                   <li className="flex items-start gap-2">
                     <MapPin size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
-                    <span>Maputo, Moçambique</span>
+                    <span>{footerAddress}</span>
                   </li>
-                  <li className="font-mono text-xs">Seg – Sáb · 08h00 às 20h00</li>
+                  <li className="font-mono text-xs">{footerHours}</li>
                 </ul>
               </div>
 
@@ -539,7 +568,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
 
         <SupportChat seed={chatSeed} open={chatOpen} onOpenChange={setChatOpen} />
         <GroupChat open={groupOpen} onOpenChange={setGroupOpen} />
-        <CampaignModal />
+        <InviteModal onContinue={() => setProfileOpen(true)} />
         <Checkout
           open={checkoutOpen}
           item={checkoutItem}

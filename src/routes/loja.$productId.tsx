@@ -4,11 +4,14 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { BuyBar } from "@/components/buy-bar";
 import { Gallery } from "@/components/gallery";
+import { LikeButton } from "@/components/like-button";
 import { ProductPhoto } from "@/components/product-photo";
+import { ProtectedAvatar } from "@/components/protected-avatar";
 import { useChrome } from "@/components/chrome-context";
 import { useCatalog } from "@/components/catalog-provider";
 import {
   fetchProductReviews,
+  fetchProfilesByIds,
   fetchUserOrders,
   saveProductReview,
   type ProductReviewRow,
@@ -35,6 +38,9 @@ function ProductDetails() {
   const { user, profile } = useAuth();
   const phone = phones.find((entry) => entry.id === productId);
   const [reviews, setReviews] = useState<ProductReviewRow[]>([]);
+  const [reviewerProfiles, setReviewerProfiles] = useState<
+    Record<string, { avatar_url: string | null }>
+  >({});
   const [eligible, setEligible] = useState(false);
   const [myRating, setMyRating] = useState(3);
   const [myComment, setMyComment] = useState("");
@@ -52,6 +58,11 @@ function ProductDetails() {
       const rows = await fetchProductReviews(productId);
       if (!alive) return;
       if (rows) setReviews(rows);
+      const briefs = await fetchProfilesByIds((rows ?? []).map((row) => row.user_id));
+      if (!alive) return;
+      setReviewerProfiles(
+        Object.fromEntries(briefs.map((brief) => [brief.id, { avatar_url: brief.avatar_url }])),
+      );
       const mine = rows?.find((row) => row.user_id === user?.id);
       setMyRating(mine?.rating ?? 3);
       setMyComment(mine?.comment ?? "");
@@ -191,8 +202,8 @@ function ProductDetails() {
                 <div className="flex items-center gap-1.5">
                   {stars(average)}
                   <span className="ml-1 text-xs text-muted-foreground">
-                    {average} de 5 · {reviews.length} avaliação
-                    {reviews.length === 1 ? "" : "ões"}
+                    {average} de 5 · {reviews.length}{" "}
+                    {reviews.length === 1 ? "avaliação" : "avaliações"}
                   </span>
                 </div>
               </div>
@@ -205,7 +216,14 @@ function ProductDetails() {
                       className="border-t border-border pt-3 first:border-t-0 first:pt-0"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-sm font-medium">{row.user_name || "Cliente"}</span>
+                        <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
+                          <ProtectedAvatar
+                            name={row.user_name || "Cliente"}
+                            src={reviewerProfiles[row.user_id]?.avatar_url ?? null}
+                            size={26}
+                          />
+                          <span className="truncate">{row.user_name || "Cliente"}</span>
+                        </span>
                         <span className="flex items-center gap-1">{stars(row.rating, 13)}</span>
                       </div>
                       <p className="mt-0.5 text-xs text-muted-foreground">
@@ -276,9 +294,12 @@ function ProductDetails() {
 
             <div className="mt-6 flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
-                  Preço
-                </p>
+                <div className="flex items-center justify-between gap-3">
+                  <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+                    Preço
+                  </p>
+                  <LikeButton targetType="produto" targetId={phone.id} />
+                </div>
                 <p className="font-display text-3xl font-bold">{phone.price}</p>
               </div>
               <div className="flex flex-col gap-2 sm:flex-row">

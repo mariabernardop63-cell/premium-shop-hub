@@ -13,6 +13,7 @@ import {
 import { useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useChrome } from "@/components/chrome-context";
+import { InviteCampaignCard } from "@/components/invite-campaign";
 import { SellAccountModal } from "@/components/sell-account";
 import { PHONE_DIGITS, isPhoneComplete, normalizePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
@@ -302,6 +303,8 @@ export function ProfileModal({
               ) : (
                 notice && <p className="text-xs text-accent">{notice}</p>
               )}
+
+              {user && <InviteCampaignCard open={open} />}
 
               <div>
                 <div className="mb-2 flex items-center justify-between">

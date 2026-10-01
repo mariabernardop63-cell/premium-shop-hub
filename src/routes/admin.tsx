@@ -16,6 +16,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Megaphone,
   Menu,
   MessageSquare,
   Package,
@@ -28,6 +29,7 @@ import {
   Sparkles,
   Star,
   StickyNote,
+  Tag,
   Trash2,
   TrendingUp,
   Upload,
@@ -48,6 +50,9 @@ import {
 import { WhatsAppIcon } from "@/components/brand-icons";
 import { methodLogo } from "@/lib/checkout";
 import { useCatalog } from "@/components/catalog-provider";
+import { FakeGroupPanel } from "@/components/admin-fake-group";
+import { GroupModerationPanel } from "@/components/admin-group-messages";
+import { SiteSettingsPanel } from "@/components/admin-site-settings";
 import {
   fetchAccounts,
   fetchNegotiations,
@@ -91,6 +96,7 @@ import {
   verifyAdminSecondFactor,
 } from "@/lib/admin-auth";
 import { formatMT, parseMT } from "@/lib/format";
+import { avatarColorFor } from "@/lib/avatar";
 import {
   DEFAULT_PAYMENT_SETTINGS,
   fetchPaymentSettings,
@@ -110,7 +116,7 @@ export const Route = createFileRoute("/admin")({
 
 /* ------------------------------------------------------------------ dados */
 
-type OrderKind = "produto" | "recarga" | "acc" | "venda";
+type OrderKind = "produto" | "recarga" | "acc" | "venda" | "premio";
 type OrderStatus = "pago" | "pendente" | "enviado" | "concluido" | "verificado" | "recusado";
 
 type OrderView = {
@@ -148,7 +154,15 @@ function useAdminData(): AdminData {
 }
 
 const kindOf = (raw: string | null | undefined): OrderKind =>
-  raw === "produto" ? "produto" : raw === "recarga" ? "recarga" : raw === "venda" ? "venda" : "acc";
+  raw === "produto"
+    ? "produto"
+    : raw === "recarga"
+      ? "recarga"
+      : raw === "venda"
+        ? "venda"
+        : raw === "premio"
+          ? "premio"
+          : "acc";
 
 const statusOf = (raw: string | null | undefined): OrderStatus =>
   raw === "pago" ||
@@ -224,9 +238,10 @@ function UserAvatar({
   return (
     <span
       className={cn(
-        "relative grid shrink-0 place-items-center rounded-full bg-surface-2 font-semibold text-muted-foreground",
+        "relative grid shrink-0 place-items-center rounded-full font-semibold text-white",
         className,
       )}
+      style={{ background: avatarColorFor(name || "AG") }}
     >
       {initials(name || "AG")}
       {src && (
@@ -576,7 +591,10 @@ type Tab =
   | "accounts"
   | "payments"
   | "notes"
-  | "messages";
+  | "messages"
+  | "grupo"
+  | "moderar"
+  | "site";
 
 const TABS: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -588,6 +606,9 @@ const TABS: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "accounts", label: "ACC · Contas", icon: Boxes },
   { id: "payments", label: "Pagamentos", icon: Wallet },
   { id: "messages", label: "Mensagens", icon: MessageSquare },
+  { id: "grupo", label: "Fake grupo", icon: Megaphone },
+  { id: "moderar", label: "Grupo · Moderação", icon: ShieldCheck },
+  { id: "site", label: "Site · Rodapé", icon: Globe },
   { id: "notes", label: "Notas", icon: StickyNote },
 ];
 
@@ -844,6 +865,9 @@ function AdminApp({ onLock }: { onLock: () => void }) {
             {tab === "sales" && <SalesPanel />}
             {tab === "payments" && <PaymentsPanel />}
             {tab === "messages" && <MessagesPanel />}
+            {tab === "grupo" && <FakeGroupPanel />}
+            {tab === "moderar" && <GroupModerationPanel />}
+            {tab === "site" && <SiteSettingsPanel />}
             {tab === "notes" && <NotesPanel />}
           </main>
         </div>
@@ -910,7 +934,13 @@ function Dashboard() {
   const pending = views.filter((order) => order.status === "pendente").length;
 
   const byKind = useMemo(() => {
-    const counts: Record<OrderKind, number> = { produto: 0, recarga: 0, acc: 0, venda: 0 };
+    const counts: Record<OrderKind, number> = {
+      produto: 0,
+      recarga: 0,
+      acc: 0,
+      venda: 0,
+      premio: 0,
+    };
     for (const order of views) counts[order.kind] += 1;
     return counts;
   }, [views]);
@@ -1254,6 +1284,7 @@ const KIND_LABEL: Record<OrderKind, string> = {
   recarga: "Recarga",
   acc: "ACC",
   venda: "Venda",
+  premio: "🏆 Prémio",
 };
 
 const STATUS_LABEL: Record<OrderStatus, string> = {
@@ -1608,6 +1639,7 @@ function OrdersPanel() {
     { id: "recarga", label: "Recargas" },
     { id: "acc", label: "ACC" },
     { id: "venda", label: "Vendas" },
+    { id: "premio", label: "Prémios" },
   ];
 
   return (
@@ -1843,6 +1875,36 @@ function ProductsPanel() {
     refresh();
   };
 
+  // Alterna entre novo e 2.ª mão: só quando está marcado como usado é que o
+  // selo "2ª mão" aparece na loja.
+  const toggleCondition = async (item: EditableProduct) => {
+    const next: EditableProduct = {
+      ...item,
+      condition: item.condition === "novo" ? "2mao" : "novo",
+    };
+    next.specs = next.specs.map((spec) =>
+      spec.label === "Estado"
+        ? {
+            ...spec,
+            value: next.condition === "novo" ? "Novo" : "2.ª mão · testado na loja",
+          }
+        : spec,
+    );
+    const position = Math.max(
+      0,
+      items.findIndex((entry) => entry.id === item.id),
+    );
+    setDbError(null);
+    const result = await saveProduct(productToRow(next, position));
+    if (!result.ok) {
+      setDbError(result.error ?? "Não foi possível actualizar o artigo.");
+      return;
+    }
+    setItems((prev) => prev.map((entry) => (entry.id === item.id ? next : entry)));
+    if (selectedId === item.id) setDraft(next);
+    refresh();
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -1945,6 +2007,24 @@ function ProductsPanel() {
                         <EyeOff size={12} />
                       )}
                       {item.active ? "Publicado" : "Oculto"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void run(`cond-${item.id}`, () => toggleCondition(item))}
+                      disabled={busyId !== null}
+                      title={
+                        item.condition === "novo"
+                          ? "Marcar como usado (2.ª mão)"
+                          : "Marcar como novo"
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-medium transition-colors hover:border-primary/60 disabled:opacity-60"
+                    >
+                      {busyId === `cond-${item.id}` ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <Tag size={12} />
+                      )}
+                      {item.condition === "novo" ? "Novo" : "2.ª mão"}
                     </button>
                     <button
                       type="button"
@@ -2058,7 +2138,7 @@ function ProductsPanel() {
                   <input
                     value={draft.bio}
                     onChange={(event) => setDraft({ ...draft, bio: event.target.value })}
-                    placeholder="novo · garantia da loja"
+                    placeholder="novo · testado na loja"
                     className={fieldClass}
                   />
                 </Field>
@@ -2160,7 +2240,9 @@ function ProductsPanel() {
                     value={draft.features}
                     onChange={(event) => setDraft({ ...draft, features: event.target.value })}
                     rows={3}
-                    placeholder={"Garantia de 12 meses\nEntrega em todas as províncias"}
+                    placeholder={
+                      "Entrega para todas as províncias e distritos\nApoio pós-venda no chat AlphaGamer"
+                    }
                     className="w-full resize-none rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
                   />
                 </Field>

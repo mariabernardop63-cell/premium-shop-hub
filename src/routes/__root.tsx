@@ -14,6 +14,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { flushPendingNavigation } from "@/lib/early-links";
 import { AuthProvider } from "@/components/auth-provider";
 import { CatalogProvider } from "@/components/catalog-provider";
+import { LikesProvider } from "@/components/likes-provider";
 import { SiteChrome } from "@/components/site-chrome";
 
 /**
@@ -132,16 +133,16 @@ function NotFoundComponent() {
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-7xl font-bold text-foreground">404</h1>
-        <h2 className="mt-4 text-xl font-semibold text-foreground">Page not found</h2>
+        <h2 className="mt-4 text-xl font-semibold text-foreground">Página não encontrada</h2>
         <p className="mt-2 text-sm text-muted-foreground">
-          The page you're looking for doesn't exist or has been moved.
+          A página que procuras não existe ou foi movida.
         </p>
         <div className="mt-6">
           <Link
             to="/"
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            Go home
+            Ir para a loja
           </Link>
         </div>
       </div>
@@ -187,21 +188,154 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   );
 }
 
+const SITE_URL = "https://alphagamer.online";
+const SITE_TITLE = "AlphaGamer — Loja de jogos, contas, recargas e telemóveis em Moçambique";
+const SITE_DESCRIPTION =
+  "AlphaGamer é a loja moçambicana de gaming: contas Free Fire e outros jogos, recargas e gift cards, telemóveis novos e usados. Pagamento por M-Pesa e e-Mola, compra protegida, entrega em todas as províncias de Moçambique e suporte de verdade.";
+const SITE_KEYWORDS = [
+  "AlphaGamer",
+  "loja de jogos Moçambique",
+  "comprar conta Free Fire Moçambique",
+  "recarga Free Fire Maputo",
+  "diamantes Free Fire Moçambique",
+  "gift cards Moçambique",
+  "telemóveis usados Maputo",
+  "comprar telemóvel online Moçambique",
+  "vender conta de jogo",
+  "M-Pesa e-Mola pagamento online",
+  "recargas e-Mola",
+  "loja gamer Maputo",
+  "Oppo Samsung preço Moçambique",
+];
+
+// Dados estruturados que Google, Bing e as IAs (ChatGPT, Perplexity, Gemini)
+// leem para responder "o que é a AlphaGamer e é de confiança?".
+const SITE_JSON_LD = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${SITE_URL}/#organizacao`,
+      name: "AlphaGamer",
+      alternateName: "Alpha Gamer",
+      url: `${SITE_URL}/`,
+      logo: `${SITE_URL}/alphagamer-logo.png`,
+      description:
+        "Plataforma moçambicana de compra e venda de contas de jogos, recargas digitais e telemóveis, com pagamento seguro e mediação da equipa em cada transacção.",
+      areaServed: {
+        "@type": "Country",
+        name: "Moçambique",
+      },
+      address: {
+        "@type": "PostalAddress",
+        addressLocality: "Maputo",
+        addressCountry: "MZ",
+      },
+      contactPoint: {
+        "@type": "ContactPoint",
+        telephone: "+258-83-503-0915",
+        contactType: "customer support",
+        availableLanguage: ["Portuguese"],
+        areaServed: "MZ",
+      },
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#website`,
+      url: `${SITE_URL}/`,
+      name: "AlphaGamer",
+      inLanguage: "pt-MZ",
+      publisher: { "@id": `${SITE_URL}/#organizacao` },
+      potentialAction: {
+        "@type": "SearchAction",
+        target: {
+          "@type": "EntryPoint",
+          urlTemplate: `${SITE_URL}/explorar?q={search_term_string}`,
+        },
+        "query-input": "required name=search_term_string",
+      },
+    },
+    {
+      "@type": "OnlineStore",
+      "@id": `${SITE_URL}/#loja`,
+      url: `${SITE_URL}/loja`,
+      name: "Loja AlphaGamer",
+      publisher: { "@id": `${SITE_URL}/#organizacao` },
+      paymentAccepted: "M-Pesa, e-Mola, transferência bancária",
+      currenciesAccepted: "MZN",
+      areaServed: "MZ",
+      availableServiceOrProduct: [
+        { "@type": "Product", name: "Contas de jogos (Free Fire, eFootball, Roblox)" },
+        { "@type": "Product", name: "Recargas e gift cards para jogos" },
+        { "@type": "Product", name: "Telemóveis novos e usados" },
+      ],
+    },
+    {
+      "@type": "FAQPage",
+      mainEntity: [
+        {
+          "@type": "Question",
+          name: "A AlphaGamer é segura para comprar contas de jogos?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: 'Sim. A AlphaGamer nasceu precisamente para resolver os riscos de compra directa entre desconhecidos: cada compra passa pela plataforma com confirmação de pagamento, entrega acompanhada pela equipa e suporte em chat. Nenhuma transacção é feita "à cegas" entre jogadores.',
+          },
+        },
+        {
+          "@type": "Question",
+          name: "Que métodos de pagamento a AlphaGamer aceita?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "M-Pesa, e-Mola e transferência bancária, em meticais. O pedido só é dado como pago depois de a equipa confirmar o comprovativo, e as recargas digitais são enviadas directamente para o teu número.",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "A AlphaGamer entrega em todas as províncias de Moçambique?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "Sim. Os telemóveis e artigos físicos são entregues em todas as províncias e distritos, com acompanhamento do pedido pelo chat até à entrega.",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "Como vendo a minha conta de jogo na AlphaGamer?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: 'Cria sessão, usa o botão "Vender conta" (na loja ou no suporte), define o preço e envia. A equipa valida a conta, publica o anúncio e acompanha a venda com o comprador — o pagamento só é libertado quando a transferência estiver concluída.',
+          },
+        },
+      ],
+    },
+  ],
+};
+
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Lovable App" },
-      { name: "description", content: "Lovable Generated Project" },
-      { name: "author", content: "Lovable" },
-      { property: "og:title", content: "Lovable App" },
-      { property: "og:description", content: "Lovable Generated Project" },
+      { title: SITE_TITLE },
+      { name: "description", content: SITE_DESCRIPTION },
+      { name: "keywords", content: SITE_KEYWORDS.join(", ") },
+      { name: "author", content: "AlphaGamer" },
+      { name: "robots", content: "index, follow, max-image-preview:large" },
+      { name: "theme-color", content: "#0b0f14" },
+      { property: "og:title", content: SITE_TITLE },
+      { property: "og:description", content: SITE_DESCRIPTION },
       { property: "og:type", content: "website" },
+      { property: "og:url", content: `${SITE_URL}/` },
+      { property: "og:site_name", content: "AlphaGamer" },
+      { property: "og:locale", content: "pt_MZ" },
+      { property: "og:image", content: `${SITE_URL}/alphagamer-logo.png` },
+      { property: "og:image:alt", content: "AlphaGamer — loja de gaming de Moçambique" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:site", content: "@Lovable" },
+      { name: "twitter:title", content: SITE_TITLE },
+      { name: "twitter:description", content: SITE_DESCRIPTION },
+      { name: "twitter:image", content: `${SITE_URL}/alphagamer-logo.png` },
     ],
     links: [
+      { rel: "canonical", href: `${SITE_URL}/` },
       {
         rel: "stylesheet",
         href: appCss,
@@ -223,9 +357,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="pt-MZ">
       <head>
         <HeadContent />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(SITE_JSON_LD) }}
+        />
         <script dangerouslySetInnerHTML={{ __html: BOOT_SCRIPT }} />
       </head>
       <body>
@@ -298,9 +436,11 @@ function RootComponent() {
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <CatalogProvider>
         <AuthProvider>
-          <SiteChrome>
-            <Outlet />
-          </SiteChrome>
+          <LikesProvider>
+            <SiteChrome>
+              <Outlet />
+            </SiteChrome>
+          </LikesProvider>
         </AuthProvider>
       </CatalogProvider>
     </QueryClientProvider>

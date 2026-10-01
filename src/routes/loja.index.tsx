@@ -1,6 +1,7 @@
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { LikeButton } from "@/components/like-button";
 import { ProductPhoto } from "@/components/product-photo";
 import { useCatalog } from "@/components/catalog-provider";
 import { phoneCardImage, searchPhoneList, type PhoneCondition } from "@/lib/catalog";
@@ -128,8 +129,11 @@ function StorePage() {
                 </p>
                 <div className="mt-auto flex items-end justify-between gap-2 pt-3 sm:pt-4">
                   <p className="font-display text-base font-bold sm:text-xl">{phone.price}</p>
-                  <span className="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-1.5 text-[11px] font-semibold text-primary-foreground transition-opacity group-hover:opacity-90 sm:px-3 sm:text-xs">
-                    Ver <ArrowRight size={13} />
+                  <span className="flex items-center gap-1">
+                    <LikeButton targetType="produto" targetId={phone.id} className="px-1" />
+                    <span className="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-1.5 text-[11px] font-semibold text-primary-foreground transition-opacity group-hover:opacity-90 sm:px-3 sm:text-xs">
+                      Ver <ArrowRight size={13} />
+                    </span>
                   </span>
                 </div>
               </div>

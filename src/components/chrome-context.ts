@@ -7,6 +7,7 @@ export type ChromeContextValue = {
   openChat: (message?: string) => void;
   openGroupChat: () => void;
   openCheckout: (item: CheckoutItem) => void;
+  openProfile: () => void;
   startAuth: (mode?: AuthMode) => void;
   requireAuth: (action?: () => void) => boolean;
   setBuyBar: (visible: boolean) => void;

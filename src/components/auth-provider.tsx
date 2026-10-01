@@ -82,6 +82,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ]);
     if (profileResult.error === null) setProfile((profileResult.data as ProfileRow) ?? null);
     if (ordersResult.error === null) setOrders((ordersResult.data as OrderRow[]) ?? []);
+
+    // Campanha de convites: se este dispositivo abriu um link /?ref=CODIGO,
+    // reclama o convite assim que a sessão e o perfil existirem. A chave só
+    // desaparece quando o Supabase confirma (código inválido também limpa,
+    // porque a função devolve sem erro).
+    if (profileResult.data) {
+      try {
+        const pending = window.localStorage.getItem("ag-ref");
+        if (pending) {
+          const { error } = await supabase.rpc("claim_referral", { p_code: pending });
+          if (!error) window.localStorage.removeItem("ag-ref");
+        }
+      } catch {
+        // sem localStorage seguimos sem atribuição de convite
+      }
+    }
+  }, []);
+
+  // Guarda o link de convite aberto neste dispositivo até haver sessão para
+  // o reclamar (o registo pode acontecer noutro momento).
+  useEffect(() => {
+    try {
+      const ref = new URLSearchParams(window.location.search).get("ref");
+      if (ref && ref.trim()) {
+        window.localStorage.setItem("ag-ref", ref.trim().toUpperCase());
+        const url = new URL(window.location.href);
+        url.searchParams.delete("ref");
+        window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+      }
+    } catch {
+      // sem localStorage/URL não há como guardar o convite
+    }
   }, []);
 
   useEffect(() => {

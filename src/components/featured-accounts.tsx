@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useChrome } from "@/components/chrome-context";
 import { useCatalog } from "@/components/catalog-provider";
+import { LikeButton } from "@/components/like-button";
 
 const SLIDE_MS = 6000;
 const SWIPE_PX = 48;
@@ -131,23 +132,26 @@ export function FeaturedAccounts() {
                 <p className="font-mono text-xs text-muted-foreground">{account.summary}</p>
                 <div className="mt-5 flex items-end justify-between gap-3">
                   <p className="font-display text-2xl font-bold">{account.price}</p>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openCheckout({
-                        kind: "account",
-                        id: account.id,
-                        name: account.name,
-                        price: account.price,
-                        image: account.cardImage || account.image,
-                        subtitle: account.gameLabel,
-                        detail: account.summary,
-                      })
-                    }
-                    className="rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
-                  >
-                    Comprar
-                  </button>
+                  <span className="flex items-center gap-2">
+                    <LikeButton targetType="acc" targetId={account.id} />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openCheckout({
+                          kind: "account",
+                          id: account.id,
+                          name: account.name,
+                          price: account.price,
+                          image: account.cardImage || account.image,
+                          subtitle: account.gameLabel,
+                          detail: account.summary,
+                        })
+                      }
+                      className="rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
+                    >
+                      Comprar
+                    </button>
+                  </span>
                 </div>
               </div>
             </article>

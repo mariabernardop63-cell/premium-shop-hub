@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { BuyBar } from "@/components/buy-bar";
 import { Gallery } from "@/components/gallery";
+import { LikeButton } from "@/components/like-button";
 import { useChrome } from "@/components/chrome-context";
 import { useCatalog } from "@/components/catalog-provider";
 import { createNegotiation } from "@/lib/db";
@@ -146,6 +147,11 @@ function AccountDetails() {
               >
                 {sold ? "vendida" : account.status}
               </span>
+              <LikeButton
+                targetType="acc"
+                targetId={account.id}
+                className="ml-auto rounded-md border border-border px-2.5 py-1"
+              />
             </div>
 
             <h1 className="mt-3 break-words font-display text-3xl font-bold leading-snug line-clamp-2 sm:text-4xl">
@@ -226,14 +232,14 @@ function AccountDetails() {
                   >
                     Perguntar por semelhantes
                   </button>
-                ) : negotiable ? (
+                ) : (
                   <button
                     onClick={openNegotiation}
                     className="rounded-md border border-border bg-background px-5 py-3 text-sm font-medium transition-colors hover:border-primary/60"
                   >
                     Negociar
                   </button>
-                ) : null}
+                )}
               </div>
             </div>
 
@@ -245,15 +251,13 @@ function AccountDetails() {
       </div>
 
       <BuyBar eyebrow={`${account.name} · ${account.gameLabel}`} price={account.price}>
-        {(sold || negotiable) && (
-          <button
-            onClick={() => (sold ? openChat() : openNegotiation())}
-            className="rounded-md border border-border bg-surface px-4 py-2.5 text-sm font-medium transition-colors hover:border-primary/60 sm:px-5 sm:py-3"
-          >
-            <span className="hidden sm:inline">{sold ? "Falar no chat" : "Negociar"}</span>
-            <span className="sm:hidden">{sold ? "Chat" : "Negociar"}</span>
-          </button>
-        )}
+        <button
+          onClick={() => (sold ? openChat() : openNegotiation())}
+          className="rounded-md border border-border bg-surface px-4 py-2.5 text-sm font-medium transition-colors hover:border-primary/60 sm:px-5 sm:py-3"
+        >
+          <span className="hidden sm:inline">{sold ? "Falar no chat" : "Negociar"}</span>
+          <span className="sm:hidden">{sold ? "Chat" : "Negociar"}</span>
+        </button>
         <button
           disabled={sold}
           onClick={() =>
@@ -287,7 +291,11 @@ function AccountDetails() {
           >
             <div className="flex-1 overflow-y-auto p-5">
               <DialogPrimitive.Title className="font-display text-lg font-bold">
-                {negSent ? "Proposta enviada" : `Negociar ${account.name}`}
+                {negSent
+                  ? "Proposta enviada"
+                  : !negotiable
+                    ? "Negociação não disponível"
+                    : `Negociar ${account.name}`}
               </DialogPrimitive.Title>
 
               {negSent ? (
@@ -300,6 +308,42 @@ function AccountDetails() {
                     <button
                       type="button"
                       className="mt-4 inline-flex h-10 w-full items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                    >
+                      Fechar
+                    </button>
+                  </DialogPrimitive.Close>
+                </>
+              ) : !negotiable ? (
+                <>
+                  <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-400/40 bg-amber-400/10 p-3.5 text-sm leading-relaxed text-amber-600 dark:text-amber-400">
+                    <Info size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      Esta conta não está permitida para negociação. Só é possível fazer compra
+                      directa.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNegOpen(false);
+                      openCheckout({
+                        kind: "account",
+                        id: account.id,
+                        name: account.name,
+                        price: account.price,
+                        image: account.image,
+                        subtitle: account.gameLabel,
+                        detail: account.summary,
+                      });
+                    }}
+                    className="mt-4 inline-flex h-10 w-full items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                  >
+                    Comprar conta
+                  </button>
+                  <DialogPrimitive.Close asChild>
+                    <button
+                      type="button"
+                      className="mt-2 inline-flex h-10 w-full items-center justify-center rounded-md border border-border px-5 text-sm font-medium transition-colors hover:border-primary/60"
                     >
                       Fechar
                     </button>

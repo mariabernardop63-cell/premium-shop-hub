@@ -545,3 +545,261 @@ export async function updateNegotiation(id: string, status: string): Promise<DbR
     return { ok: false, error: message(error) };
   }
 }
+
+/* ------------------------------------------------------------------ *
+ * Curtidas (corações) em produtos e contas ACC
+ * ------------------------------------------------------------------ */
+
+export type LikeTarget = "produto" | "acc";
+export type LikeRow = { target_type: LikeTarget; target_id: string; user_id: string };
+
+export const fetchLikeRows = async (): Promise<LikeRow[]> => {
+  try {
+    const { data, error } = await publicSupabase
+      .from("likes")
+      .select("target_type, target_id, user_id");
+    if (error) return [];
+    return (data ?? []) as LikeRow[];
+  } catch {
+    return [];
+  }
+};
+
+export async function insertLike(
+  targetType: LikeTarget,
+  targetId: string,
+  userId: string,
+): Promise<DbResult> {
+  try {
+    const { error } = await supabase
+      .from("likes")
+      .insert({ target_type: targetType, target_id: targetId, user_id: userId });
+    // 23505 = já curtiu antes (clique repetido) — não é erro.
+    if (error && error.code !== "23505") return { ok: false, error: message(error) };
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: message(error) };
+  }
+}
+
+export async function deleteLike(
+  targetType: LikeTarget,
+  targetId: string,
+  userId: string,
+): Promise<DbResult> {
+  try {
+    const { error } = await supabase
+      .from("likes")
+      .delete()
+      .match({ target_type: targetType, target_id: targetId, user_id: userId });
+    if (error) return { ok: false, error: message(error) };
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: message(error) };
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Perfis de suporte às avaliações (foto + iniciais)
+ * ------------------------------------------------------------------ */
+
+export type ProfileBrief = { id: string; full_name: string | null; avatar_url: string | null };
+
+export const fetchProfilesByIds = async (ids: string[]): Promise<ProfileBrief[]> => {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (unique.length === 0) return [];
+  try {
+    const { data, error } = await publicSupabase
+      .from("profiles")
+      .select("id, full_name, avatar_url")
+      .in("id", unique);
+    if (error) return [];
+    return (data ?? []) as ProfileBrief[];
+  } catch {
+    return [];
+  }
+};
+
+/* ------------------------------------------------------------------ *
+ * Contactos e horário do rodapé (editáveis pelo admin)
+ * ------------------------------------------------------------------ */
+
+export const fetchSiteSettings = async (): Promise<Record<string, string>> => {
+  try {
+    const { data, error } = await publicSupabase.from("site_settings").select("key, value");
+    if (error) return {};
+    const out: Record<string, string> = {};
+    for (const row of (data ?? []) as { key: string; value: string }[]) out[row.key] = row.value;
+    return out;
+  } catch {
+    return {};
+  }
+};
+
+export async function saveSiteSettings(values: Record<string, string>): Promise<DbResult> {
+  try {
+    const rows = Object.entries(values).map(([key, value]) => ({
+      key,
+      value,
+      updated_at: new Date().toISOString(),
+    }));
+    const { error } = await supabase.from("site_settings").upsert(rows, { onConflict: "key" });
+    if (error) return { ok: false, error: message(error) };
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: message(error) };
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Mensagens falsas do grupo (perfis fictícios criados pelo admin)
+ * ------------------------------------------------------------------ */
+
+export type FakeProfileRow = {
+  id: string;
+  name: string;
+  role: string;
+  created_at: string;
+};
+
+export const fetchFakeProfiles = async (): Promise<FakeProfileRow[]> => {
+  try {
+    const { data, error } = await supabase
+      .from("fake_profiles")
+      .select("*")
+      .order("created_at", { ascending: true });
+    if (error) return [];
+    return (data ?? []) as FakeProfileRow[];
+  } catch {
+    return [];
+  }
+};
+
+export async function createFakeProfile(
+  name: string,
+  role: string,
+): Promise<DbResult & { id?: string }> {
+  try {
+    const { data, error } = await supabase
+      .from("fake_profiles")
+      .insert({ name, role })
+      .select("id")
+      .single();
+    if (error) return { ok: false, error: message(error) };
+    return { ok: true, id: data.id as string };
+  } catch (error) {
+    return { ok: false, error: message(error) };
+  }
+}
+
+export async function deleteFakeProfile(id: string): Promise<DbResult> {
+  try {
+    const { error } = await supabase.from("fake_profiles").delete().eq("id", id);
+    if (error) return { ok: false, error: message(error) };
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: message(error) };
+  }
+}
+
+export type FakeMessageRow = {
+  id: string;
+  author_id: string | null;
+  author_name: string | null;
+  author_role: string | null;
+  body: string;
+  created_at: string;
+};
+
+export const fetchFakeChatMessages = async (): Promise<FakeMessageRow[]> => {
+  try {
+    const { data, error } = await supabase
+      .from("chat_messages")
+      .select("id, author_id, author_name, author_role, body, created_at")
+      .eq("fake", true)
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (error) return [];
+    return (data ?? []) as FakeMessageRow[];
+  } catch {
+    return [];
+  }
+};
+
+export async function publishFakeMessage(
+  profile: { id: string; name: string; role: string },
+  body: string,
+): Promise<DbResult> {
+  try {
+    const { error } = await supabase.from("chat_messages").insert({
+      author_id: profile.id,
+      author_name: profile.name,
+      author_role: profile.role,
+      body,
+      fake: true,
+    });
+    if (error) return { ok: false, error: message(error) };
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: message(error) };
+  }
+}
+
+export async function deleteChatMessage(id: string): Promise<DbResult> {
+  try {
+    const { error } = await supabase.from("chat_messages").delete().eq("id", id);
+    if (error) return { ok: false, error: message(error) };
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: message(error) };
+  }
+}
+
+export type GroupMessageRow = {
+  id: string;
+  author_id: string | null;
+  author_name: string | null;
+  author_role: string | null;
+  body: string;
+  created_at: string;
+  updated_at: string;
+  fake: boolean;
+  restricted: boolean;
+};
+
+/** Últimas mensagens do grupo (reais e falsas) para o painel de moderação. */
+export const fetchGroupMessages = async (limit = 100): Promise<GroupMessageRow[]> => {
+  try {
+    const { data, error } = await supabase
+      .from("chat_messages")
+      .select(
+        "id, author_id, author_name, author_role, body, created_at, updated_at, fake, restricted",
+      )
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    if (error) return [];
+    return (data ?? []) as GroupMessageRow[];
+  } catch {
+    return [];
+  }
+};
+
+export async function updateChatMessageBody(id: string, body: string): Promise<DbResult> {
+  try {
+    const { error } = await supabase.from("chat_messages").update({ body }).eq("id", id);
+    if (error) return { ok: false, error: message(error) };
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: message(error) };
+  }
+}
+
+export async function setChatMessageRestricted(id: string, restricted: boolean): Promise<DbResult> {
+  try {
+    const { error } = await supabase.from("chat_messages").update({ restricted }).eq("id", id);
+    if (error) return { ok: false, error: message(error) };
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: message(error) };
+  }
+}

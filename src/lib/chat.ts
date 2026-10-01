@@ -10,6 +10,7 @@ export type ChatMessageRow = {
   author_avatar: string | null;
   body: string;
   created_at: string;
+  restricted: boolean;
 };
 
 export type SupportSessionRow = {

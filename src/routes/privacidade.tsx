@@ -19,7 +19,7 @@ const SECTIONS: { id: string; title: string; paragraphs: string[]; items?: strin
     title: "1. Compromisso com a tua privacidade",
     paragraphs: [
       "A AlphaGamer respeita a tua privacidade e só recolhe os dados necessários para processar pedidos, entregar produtos e prestar suporte.",
-      "Esta política explica que dados recolhemos, para que os usamos e que controlos tens sobre eles, ao abrigo da lei moçambicana de protecção de dados.",
+      "Esta política explica que dados recolhemos, para que os usamos e que controlos tens sobre eles, ao abrigo da lei moçambicana de protecção de dados. Não vendemos os teus dados e não os usamos para publicidade de terceiros.",
     ],
   },
   {
@@ -28,10 +28,11 @@ const SECTIONS: { id: string; title: string; paragraphs: string[]; items?: strin
     paragraphs: ["Recolhemos apenas o essencial para o funcionamento da loja:"],
     items: [
       "Dados de conta: nome, email e password (guardada de forma cifrada pelo Supabase Auth).",
-      "Dados de contacto: telefone, quando o indicas no perfil ou no suporte.",
-      "Foto de perfil: apenas se a carregares voluntariamente.",
-      "Dados de pedidos: produtos comprados, valores, estado e data.",
-      "Dados de mensagens: conteúdo do chat de suporte, para te conseguirmos ajudar.",
+      "Dados de contacto: telefone, quando o indicas no perfil, no checkout ou no suporte.",
+      "Foto de perfil: apenas se a carregares voluntariamente; sem foto, mostramos apenas as iniciais do teu nome.",
+      "Dados de pedidos: produtos comprados, valores, estado, data e comprovativos de pagamento que envias para confirmação.",
+      "Dados de mensagens: conteúdo do chat de suporte e das mensagens que escreves no grupo da comunidade, para te conseguirmos ajudar e moderar os canais.",
+      "Avaliações e curtidas: o nome (e foto, se tiveres) que aparecem ao lado das tuas avaliações de produto e as curtidas que dás em produtos e contas.",
     ],
   },
   {
@@ -43,7 +44,8 @@ const SECTIONS: { id: string; title: string; paragraphs: string[]; items?: strin
       "Processar pagamentos por M-Pesa e e-Mola e entregar os produtos.",
       "Enviar confirmações de pedido e actualizar o estado da encomenda.",
       "Prestar suporte ao cliente e resolver problemas.",
-      "Cumprir obrigações legais e prevenir fraude.",
+      "Publicar as avaliações e contagens de curtidas que os clientes fazem na loja.",
+      "Cumprir obrigações legais e prevenir fraude (ex.: confirmar comprovativos antes de entregar).",
     ],
   },
   {
@@ -52,6 +54,7 @@ const SECTIONS: { id: string; title: string; paragraphs: string[]; items?: strin
     paragraphs: [
       "Não vendemos nem alugamos os teus dados pessoais a terceiros.",
       "Partilhamos apenas o estritamente necessário com: o processador de pagamentos (M-Pesa/e-Mola), o prestador de alojamento e autenticação (Supabase) e os serviços de entrega quando compras telemóveis.",
+      "O teu nome e foto de perfil são visíveis publicamente ao lado das tuas avaliações e mensagens do grupo — é assim que a comunidade sabe quem escreve.",
       "Podemos divulgar dados se exigido por autoridade competente, nos termos da lei.",
     ],
   },
@@ -61,6 +64,7 @@ const SECTIONS: { id: string; title: string; paragraphs: string[]; items?: strin
     paragraphs: [
       "As passwords são armazenadas de forma cifrada e nunca em texto plano. O acesso à conta é protegido por código OTP enviado ao teu email.",
       "As ligações ao site usam encriptação TLS/HTTPS e as tabelas da base de dados têm controlo de acesso por linha (RLS), para que cada pessoa só veja os seus dados.",
+      "As imagens de perfil usadas nas avaliações não podem ser descarregadas directamente pelo site (bloqueio de arrastar e menu de contexto).",
       "Ainda assim, nenhum sistema é 100% seguro — usa uma password única e não partilhes o teu código de verificação.",
     ],
   },
@@ -71,23 +75,34 @@ const SECTIONS: { id: string; title: string; paragraphs: string[]; items?: strin
     items: [
       "Consultar os dados associados à tua conta (nome, email, histórico de pedidos).",
       "Corrigir o teu nome, telefone ou foto de perfil, directamente no ecrã de perfil.",
+      "Remover uma avaliação que tenhas feito (contactando o suporte).",
       "Pedir a eliminação da tua conta e dos dados associados.",
-      "Peder esclarecimentos sobre o uso dos teus dados.",
+      "Pedir esclarecimentos sobre o uso dos teus dados.",
     ],
   },
   {
     id: "cookies",
     title: "7. Cookies e armazenamento local",
     paragraphs: [
-      "Usamos apenas o armazenamento necessário para manter a sessão iniciada no teu dispositivo e para o funcionamento do site.",
+      "Usamos apenas o armazenamento necessário para manter a sessão iniciada no teu dispositivo, para o funcionamento do site e para lembrar, durante o dia, que já viste a campanha promocional.",
       "Não usamos cookies de publicidade nem de perfilagem de terceiros.",
     ],
   },
   {
+    id: "retencao",
+    title: "8. Conservação de dados",
+    paragraphs: [
+      "Guardamos os dados de pedidos pelo tempo necessário para garantir histórico de compras e cumprir obrigações fiscais e legais.",
+      "Apagamos contas e dados associados mediante pedido, excepto os que a lei nos obrigue a conservar.",
+      "Os registos de suporte são mantidos enquanto forem necessários para resolver o caso e melhorar o serviço.",
+    ],
+  },
+  {
     id: "contacto-privacidade",
-    title: "8. Contacto",
+    title: "9. Contacto",
     paragraphs: [
       "Para pedidos relacionados com dados pessoais, escreve para suporte@alphagamer.co.mz ou usa o chat da loja. Respondemos no prazo máximo de 7 dias úteis.",
+      "Se considerares que os teus dados estão a ser tratados de forma incorrecta, tens o direito de reclamar junto da autoridade competente de protecção de dados em Moçambique.",
     ],
   },
 ];
@@ -152,7 +167,7 @@ function PrivacyPage() {
       </div>
 
       <p className="mt-12 border-t border-border pt-6 font-mono text-xs text-muted-foreground">
-        Última actualização: 27 de Setembro de 2026 · AlphaGamer, Moçambique
+        Última actualização: 1 de Outubro de 2026 · AlphaGamer, Moçambique
       </p>
     </div>
   );

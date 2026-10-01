@@ -12,9 +12,12 @@ import {
   Lock,
   Paperclip,
   Send,
+  ShieldAlert,
   Smile,
   Store,
+  Trophy,
   Users,
+  UserPlus,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
@@ -22,6 +25,7 @@ import { useAuth } from "@/components/auth-provider";
 import { useChrome } from "@/components/chrome-context";
 import { SellAccountModal } from "@/components/sell-account";
 import { fetchProfiles, isOnline, type ProfileAccount } from "@/lib/db";
+import { avatarColorFor } from "@/lib/avatar";
 import {
   chatWindowStart,
   fetchChatMessages,
@@ -124,6 +128,18 @@ const CHAT_ADS: ChatAd[] = [
     text: "Entrega em todas as províncias de Moçambique, com compra protegida.",
     cta: "Ver loja",
   },
+  {
+    tag: "Campanha de convites",
+    title: "Convida 10 pessoas e ganha 100 diamantes",
+    text: "Cada pessoa faz uma recarga e o prémio é teu. O teu link e o progresso estão no perfil.",
+    cta: "Ver progresso",
+  },
+  {
+    tag: "Sorteio Oppo R15",
+    title: "Joga, recarrega e ganha um Oppo R15!",
+    text: "Mais de 20 recargas até 10 de Outubro entram no sorteio de 20 smartphones, com entrega grátis.",
+    cta: "Fazer recarga",
+  },
 ];
 
 const blockDownload = (event: SyntheticEvent) => {
@@ -187,7 +203,7 @@ function ChatAvatar({
         />
       ) : (
         <span
-          style={{ color: "#fff", background: "#5e7a8a" }}
+          style={{ color: "#fff", background: avatarColorFor(name || "AG") }}
           className="grid size-full place-items-center"
         >
           {initialsOf(name)}
@@ -205,7 +221,7 @@ export function GroupChat({
   onOpenChange: (v: boolean) => void;
 }) {
   const { user, profile } = useAuth();
-  const { openCheckout, requireAuth } = useChrome();
+  const { openCheckout, openProfile, requireAuth } = useChrome();
   const [sellOpen, setSellOpen] = useState(false);
   const displayName =
     profile?.full_name ?? (user?.user_metadata?.["full_name"] as string | undefined) ?? "Tu";
@@ -382,6 +398,7 @@ export function GroupChat({
       author_avatar: profile?.avatar_url ?? null,
       body: value,
       created_at: new Date().toISOString(),
+      restricted: false,
     };
     setRows((previous) => [...(previous ?? []), optimistic]);
     setPendingIds((previous) => [...previous, tempId]);
@@ -583,6 +600,8 @@ export function GroupChat({
                                 {variant === 1 && <Gamepad2 size={11} aria-hidden="true" />}
                                 {variant === 2 && <Handshake size={11} aria-hidden="true" />}
                                 {variant === 3 && <Store size={11} aria-hidden="true" />}
+                                {variant === 4 && <UserPlus size={11} aria-hidden="true" />}
+                                {variant === 5 && <Trophy size={11} aria-hidden="true" />}
                                 {ad.tag}
                               </span>
                               <span className="rounded-sm bg-white/10 px-1.5 py-px font-mono text-[9px] uppercase tracking-wide text-[#8696a0]">
@@ -646,6 +665,36 @@ export function GroupChat({
                                 >
                                   {ad.cta}
                                 </Link>
+                              )}
+                              {variant === 4 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onOpenChange(false);
+                                    requireAuth(() => openProfile());
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                                >
+                                  {ad.cta}
+                                </button>
+                              )}
+                              {variant === 5 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onOpenChange(false);
+                                    openCheckout({
+                                      kind: "recharge",
+                                      id: "ff-100",
+                                      name: "100 Diamantes",
+                                      price: "78 MT",
+                                      subtitle: "Free Fire África",
+                                    });
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                                >
+                                  {ad.cta}
+                                </button>
                               )}
                             </div>
                           </div>
@@ -719,7 +768,28 @@ export function GroupChat({
                                   : "rounded-lg rounded-tl-sm bg-[#202c33] text-[#e9edef]",
                               )}
                             >
-                              <span className="whitespace-pre-wrap break-words">{row.body}</span>
+                              <span className="whitespace-pre-wrap break-words">
+                                {row.restricted ? (
+                                  <>
+                                    <ShieldAlert
+                                      size={13}
+                                      className="mr-1 inline align-[-2px] text-amber-400"
+                                      aria-hidden="true"
+                                    />
+                                    Esta mensagem foi restringida pela nossa equipe.{" "}
+                                    <Link
+                                      to="/termos"
+                                      onClick={() => onOpenChange(false)}
+                                      className="text-[#53bdeb] underline underline-offset-2"
+                                    >
+                                      Saiba mais em Termos e Condições da AlphaGamer
+                                    </Link>
+                                    .
+                                  </>
+                                ) : (
+                                  row.body
+                                )}
+                              </span>
                               <span className="ml-2 inline-flex translate-y-1 items-center gap-1 float-right text-[10px] leading-none text-white/55">
                                 {stampOf(row.created_at)}
                                 {mine && (

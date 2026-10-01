@@ -67,6 +67,8 @@ export type ProfileRow = {
   phone: string | null;
   email?: string | null;
   last_seen?: string | null;
+  invite_code?: string | null;
+  campaign_rewarded_at?: string | null;
   created_at: string;
 };
 

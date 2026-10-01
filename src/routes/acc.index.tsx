@@ -2,6 +2,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { OptionModal, type ModalOption } from "@/components/option-modal";
+import { LikeButton } from "@/components/like-button";
 import { SellAccountButton } from "@/components/sell-account";
 import { useCatalog } from "@/components/catalog-provider";
 import { cn } from "@/lib/utils";
@@ -282,6 +283,7 @@ function AccountRow({
           >
             {account.price}
           </p>
+          <LikeButton targetType="acc" targetId={account.id} />
           <span
             className={cn(
               "inline-flex items-center gap-1 rounded-md px-3 py-2 text-xs font-semibold transition-opacity",
