@@ -123,7 +123,11 @@ export function ProfileModal({
     setNotice("");
     const result = await uploadAvatar(file);
     setBusy(false);
-    setNotice(result.ok ? "Foto de perfil actualizada." : (result.error ?? "Falha no upload."));
+    setNotice(
+      result.ok
+        ? "Foto de perfil actualizada."
+        : (result.error ?? "Não foi possível enviar a foto."),
+    );
   };
 
   const fieldClass =

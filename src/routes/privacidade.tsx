@@ -27,7 +27,7 @@ const SECTIONS: { id: string; title: string; paragraphs: string[]; items?: strin
     title: "2. Dados que recolhemos",
     paragraphs: ["Recolhemos apenas o essencial para o funcionamento da loja:"],
     items: [
-      "Dados de conta: nome, email e password (guardada de forma cifrada pelo Supabase Auth).",
+      "Dados de conta: nome, email e password (guardada de forma cifrada).",
       "Dados de contacto: telefone, quando o indicas no perfil, no checkout ou no suporte.",
       "Foto de perfil: apenas se a carregares voluntariamente; sem foto, mostramos apenas as iniciais do teu nome.",
       "Dados de pedidos: produtos comprados, valores, estado, data e comprovativos de pagamento que envias para confirmação.",
@@ -63,7 +63,7 @@ const SECTIONS: { id: string; title: string; paragraphs: string[]; items?: strin
     title: "5. Segurança",
     paragraphs: [
       "As passwords são armazenadas de forma cifrada e nunca em texto plano. O acesso à conta é protegido por código OTP enviado ao teu email.",
-      "As ligações ao site usam encriptação TLS/HTTPS e as tabelas da base de dados têm controlo de acesso por linha (RLS), para que cada pessoa só veja os seus dados.",
+      "As ligações ao site usam encriptação TLS/HTTPS e cada pessoa só consegue ver os seus próprios dados, mesmo dentro da mesma loja.",
       "As imagens de perfil usadas nas avaliações não podem ser descarregadas directamente pelo site (bloqueio de arrastar e menu de contexto).",
       "Ainda assim, nenhum sistema é 100% seguro — usa uma password única e não partilhes o teu código de verificação.",
     ],

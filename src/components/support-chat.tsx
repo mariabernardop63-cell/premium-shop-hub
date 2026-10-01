@@ -293,7 +293,7 @@ export function SupportChat({
     const value = text.trim();
     if (!value || busy) return;
     if (!session) {
-      setNotice("O chat ainda não está ligado à base de dados.");
+      setNotice("O chat ainda não está pronto. Tenta novamente dentro de instantes.");
       return;
     }
     setDraft("");

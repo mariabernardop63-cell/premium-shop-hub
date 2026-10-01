@@ -563,10 +563,12 @@ export function GroupChat({
 
                   {showSetup && (
                     <div className="mx-auto mt-6 max-w-[38ch] rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3.5 text-center">
-                      <p className="text-sm font-medium text-white">Grupo por configurar</p>
+                      <p className="text-sm font-medium text-white">
+                        Grupo indisponível de momento
+                      </p>
                       <p className="mt-1 text-xs leading-relaxed text-[#8696a0]">
-                        Corre o <span className="font-mono">schema.sql</span> no SQL Editor do
-                        Supabase para as mensagens passarem a ser reais e sincronizadas.
+                        Não foi possível carregar as mensagens do grupo. Tenta novamente dentro de
+                        instantes.
                       </p>
                       <button
                         type="button"

@@ -1,4 +1,5 @@
 import type { Account, Phone } from "@/lib/catalog";
+import { internalError } from "@/lib/errors";
 import { compressImage } from "@/lib/image";
 import { publicSupabase, supabase } from "@/lib/supabase";
 
@@ -132,8 +133,8 @@ export type CreateOrderInput = {
 
 export type DbResult = { ok: boolean; error?: string };
 
-const message = (value: unknown): string =>
-  (value as { message?: string } | null)?.message ?? "Falha de ligação à base de dados.";
+// O texto real do erro fica na consola; o utilizador vê só uma mensagem segura.
+const message = (value: unknown): string => internalError(value);
 
 async function selectAll<T>(
   table: string,
@@ -285,12 +286,13 @@ export async function saveAccount(row: AccountRow): Promise<DbResult> {
   try {
     const { error } = await publicSupabase.from("accounts").upsert(row, { onConflict: "id" });
     if (error) {
-      const text = message(error);
+      const raw = (error as { message?: unknown }).message;
       return {
         ok: false,
-        error: text.includes("account_id")
-          ? 'Falta a coluna "account_id" — corre o schema.sql no SQL Editor do Supabase e tenta de novo.'
-          : text,
+        error:
+          typeof raw === "string" && raw.includes("account_id")
+            ? 'Falta a coluna "account_id" — corre o schema.sql no SQL Editor do Supabase e tenta de novo.'
+            : message(error),
       };
     }
     return { ok: true };

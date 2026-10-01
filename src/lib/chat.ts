@@ -1,4 +1,5 @@
 import type { RealtimeChannel } from "@supabase/supabase-js";
+import { internalError } from "@/lib/errors";
 import { supabase } from "@/lib/supabase";
 import type { DbResult } from "@/lib/db";
 
@@ -35,8 +36,8 @@ export type SupportMessageRow = {
 
 export type SupportSender = "user" | "ai" | "admin";
 
-const message = (value: unknown): string =>
-  (value as { message?: string } | null)?.message ?? "Falha de ligação à base de dados.";
+// O texto real do erro fica na consola; o utilizador vê só uma mensagem segura.
+const message = (value: unknown): string => internalError(value);
 
 const SUPPORT_KEY = "alphagamer-support-id";
 

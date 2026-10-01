@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { internalError } from "@/lib/errors";
 
 const SUPABASE_URL =
   import.meta.env["VITE_SUPABASE_URL"] ?? "https://stemtsdnbmzmqlwwmpxi.supabase.co";
@@ -88,7 +89,7 @@ export function authErrorMessage(error: { message?: string } | null | undefined)
   if (!lower) return "Não foi possível concluir a operação. Tenta novamente.";
   if (lower.includes("invalid login credentials")) return "Email ou password incorrectos.";
   if (lower.includes("over_email_send_rate_limit") || lower.includes("email rate limit exceeded"))
-    return "O Supabase bloqueou o envio de emails deste projecto (limite do mailer interno). O registo está a meio: configura o SMTP próprio no Supabase para os códigos voltarem a sair.";
+    return "Neste momento não conseguimos enviar o email de confirmação. Tenta novamente mais tarde.";
   if (lower.includes("user already registered") || lower.includes("already been registered"))
     return "Já existe uma conta com este email.";
   if (lower.includes("email not confirmed")) return "Confirma o teu email com o código enviado.";
@@ -109,6 +110,6 @@ export function authErrorMessage(error: { message?: string } | null | undefined)
     lower.includes("timeout") ||
     lower.includes("timed out")
   )
-    return "O servidor do Supabase demorou a responder (tempo esgotado). Tenta novamente dentro de um minuto.";
-  return message;
+    return "O serviço está a demorar a responder (tempo esgotado). Tenta novamente dentro de um minuto.";
+  return internalError(error);
 }

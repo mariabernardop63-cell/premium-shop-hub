@@ -11,7 +11,7 @@ export type AuthResult = { ok: boolean; error?: string; needsCode?: boolean };
 
 const AUTH_TIMEOUT_MS = 25_000;
 const TIMEOUT_ERROR =
-  "O servidor do Supabase demorou a responder (tempo esgotado). Tenta novamente dentro de um minuto.";
+  "O serviço está a demorar a responder (tempo esgotado). Tenta novamente dentro de um minuto.";
 
 // O envio de email pelo Supabase pode bloquear (SMTP mal configurado) e deixar
 // o botão a girar para sempre: aqui cortamos aos 25s com uma mensagem clara.

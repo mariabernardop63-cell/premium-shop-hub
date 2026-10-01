@@ -170,7 +170,7 @@ function AccountsPage() {
         {accountsSource === "erro" && (
           <div className="mt-6 flex flex-wrap items-center gap-3 rounded-xl border border-destructive/70 bg-destructive/10 px-4 py-3">
             <p className="text-sm text-destructive">
-              Não foi possível carregar as contas da base de dados.
+              Não foi possível carregar as contas de momento.
             </p>
             <button
               type="button"

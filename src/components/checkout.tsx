@@ -1006,8 +1006,8 @@ export function Checkout({
                       !
                     </span>
                     <p className="text-xs leading-relaxed text-muted-foreground">
-                      O pedido não foi registado na base de dados ({saveError}). Guarda o código de
-                      referência e fala connosco no WhatsApp para não perderes o pedido.
+                      O pedido não foi registado automaticamente. Guarda o código de referência e
+                      fala connosco no WhatsApp para não perderes o pedido.
                     </p>
                   </div>
                 )}
