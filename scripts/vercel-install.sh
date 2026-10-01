@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Instala as dependências no build da Vercel.
-# O npm tem falhado nestes builds com "Exit handler never called!" (~75s, sempre),
-# por isso tentamos por ordem: bun (bun.lock está no repo) -> npm ci -> npm install,
-# imprimindo diagnóstico e o log de debug do npm se tudo falhar.
+# Falha anterior: os lockfiles continham URLs do registry interno do Replit
+# (package-firewall.replit.internal), que não existe fora — ENOTFOUND em todos
+# os downloads, o que fazia o npm crashar com "Exit handler never called!".
+# Ordem: bun (bun.lock) -> npm ci -> npm install, com diagnóstico se tudo falhar.
 set -uo pipefail
 
 echo "== ambiente =="
@@ -11,6 +12,11 @@ echo "npm:  $(npm -v)"
 echo "bun:  $(command -v bun >/dev/null 2>&1 && bun --version || echo 'não instalado')"
 echo "registry: $(npm config get registry)"
 df -h . 2>/dev/null | tail -1 || true
+
+if grep -qs 'package-firewall\.replit\.internal' package-lock.json bun.lock; then
+  echo "== blindagem: a reescrever URLs do registry interno do Replit =="
+  sed -i 's#http://package-firewall\.replit\.internal/npm/#https://registry.npmjs.org/#g' package-lock.json bun.lock
+fi
 
 if command -v bun >/dev/null 2>&1; then
   echo "== tentativa 1/3: bun install --frozen-lockfile =="

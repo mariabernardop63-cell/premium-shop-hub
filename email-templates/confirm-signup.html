@@ -1,0 +1,218 @@
+<!--
+  ============================================================================
+  AlphaGamer · Template de confirmação de registo  (Supabase Auth)
+  ----------------------------------------------------------------------------
+  Onde colar:  Supabase Dashboard → Authentication → Email Templates
+               → separador "Confirm signup"
+  Assunto sugerido:
+      {{ .Token }} é o teu código de confirmação AlphaGamer
+
+  Variáveis usadas — todas documentadas em
+  https://supabase.com/docs/guides/auth/auth-email-templates
+      {{ .Token }}            → código de 6 dígitos (aceite em confirm signup)
+      {{ .ConfirmationURL }}  → link de confirmação automática
+      {{ .SiteURL }}          → URL do site (Auth → URL Configuration)
+      {{ .Email }}            → email do utilizador
+      {{ .Data.full_name }}   → nome enviado no registo (extraído com with/else/end)
+  ============================================================================
+-->
+<!doctype html>
+<html lang="pt">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="supported-color-schemes" content="dark" />
+    <title>Confirma o teu registo · AlphaGamer</title>
+  </head>
+  <body
+    style="margin:0;padding:0;background-color:#0E1116;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;"
+  >
+    <table
+      role="presentation"
+      width="100%"
+      cellpadding="0"
+      cellspacing="0"
+      style="background-color:#0E1116;padding:28px 12px;"
+    >
+      <tr>
+        <td align="center">
+          <table
+            role="presentation"
+            width="600"
+            cellpadding="0"
+            cellspacing="0"
+            style="width:100%;max-width:600px;background-color:#151820;border:1px solid #262A35;border-radius:16px;overflow:hidden;"
+          >
+            <!-- ================= CABEÇALHO ================= -->
+            <tr>
+              <td
+                style="padding:26px 32px;background-color:#11141B;border-bottom:1px solid #262A35;"
+              >
+                <table role="presentation" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td style="padding-right:14px;vertical-align:middle;">
+                      <img
+                        src="{{ .SiteURL }}/alphagamer-logo-light.png"
+                        width="46"
+                        height="46"
+                        alt="AlphaGamer"
+                        style="display:block;border:0;border-radius:12px;"
+                      />
+                    </td>
+                    <td
+                      style="vertical-align:middle;font-size:19px;font-weight:800;letter-spacing:0.06em;color:#FFFFFF;text-transform:uppercase;"
+                    >
+                      Alpha<span style="color:#F97316;">Gamer</span>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- ================= CORPO ================= -->
+            <tr>
+              <td style="padding:34px 32px 8px 32px;">
+                <p
+                  style="margin:0 0 6px 0;font-size:13px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#F97316;"
+                >
+                  Confirmação de conta
+                </p>
+                <h1
+                  style="margin:0 0 16px 0;font-size:24px;line-height:1.3;font-weight:800;color:#FFFFFF;"
+                >
+                  {{ with .Data.full_name }}Olá, {{ . }}!{{ else }}Olá!{{ end }}
+                </h1>
+                <p style="margin:0 0 14px 0;font-size:15px;line-height:1.65;color:#C7CBD4;">
+                  Obrigado por criares a tua conta no <strong style="color:#FFFFFF;">AlphaGamer</strong>.
+                  Falta só um passo: confirma o teu email para activares a conta e entrares no
+                  painel de recargas, gift cards e contas com entrega imediata.
+                </p>
+                <p style="margin:0 0 4px 0;font-size:15px;line-height:1.65;color:#C7CBD4;">
+                  Enviámos este código para <strong style="color:#FFFFFF;">{{ .Email }}</strong>:
+                </p>
+              </td>
+            </tr>
+
+            <!-- ================= CÓDIGO ================= -->
+            <tr>
+              <td style="padding:14px 32px 6px 32px;">
+                <table
+                  role="presentation"
+                  width="100%"
+                  cellpadding="0"
+                  cellspacing="0"
+                  style="background-color:#0E1116;border:1px dashed #3A3F4D;border-radius:12px;"
+                >
+                  <tr>
+                    <td align="center" style="padding:22px 16px 12px 16px;">
+                      <span
+                        style="display:block;font-size:12px;letter-spacing:0.16em;text-transform:uppercase;color:#8B91A1;"
+                      >
+                        Código de 6 dígitos
+                      </span>
+                      <span
+                        style="display:block;margin-top:8px;font-family:'SF Mono',SFMono-Regular,Consolas,'Liberation Mono',Menlo,monospace;font-size:40px;font-weight:700;letter-spacing:0.28em;color:#F97316;padding-left:0.28em;"
+                      >
+                        {{ .Token }}
+                      </span>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td align="center" style="padding:0 20px 20px 20px;">
+                      <span style="font-size:13px;line-height:1.6;color:#8B91A1;">
+                        Introduz o código no ecrã de registo. Ele expira dentro de momentos —
+                        se pedires um novo, o anterior deixa de funcionar.
+                      </span>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- ================= BOTÃO ================= -->
+            <tr>
+              <td align="center" style="padding:26px 32px 6px 32px;">
+                <p style="margin:0 0 14px 0;font-size:13px;color:#8B91A1;">ou</p>
+                <table role="presentation" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td
+                      style="background-color:#F97316;border-radius:10px;text-align:center;"
+                    >
+                      <a
+                        href="{{ .ConfirmationURL }}"
+                        style="display:inline-block;padding:14px 30px;font-size:15px;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:10px;"
+                      >
+                        Confirmar conta automaticamente
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:14px 0 0 0;font-size:13px;line-height:1.6;color:#8B91A1;">
+                  Em vez de código, podes clicar no botão e a tua conta é confirmada na hora.
+                </p>
+              </td>
+            </tr>
+
+            <!-- ================= SEGURANÇA ================= -->
+            <tr>
+              <td style="padding:26px 32px 8px 32px;">
+                <table
+                  role="presentation"
+                  width="100%"
+                  cellpadding="0"
+                  cellspacing="0"
+                  style="background-color:#1B1F2A;border:1px solid #262A35;border-radius:12px;"
+                >
+                  <tr>
+                    <td style="padding:16px 18px;">
+                      <p style="margin:0;font-size:13px;line-height:1.65;color:#9BA1AE;">
+                        <strong style="color:#C7CBD4;">Não foste tu?</strong> Podes ignorar
+                        este email — a conta só fica activa com este código. E nunca partilhes
+                        o código com ninguém, nem com a nossa equipa.
+                      </p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- ================= RODAPÉ ================= -->
+            <tr>
+              <td
+                style="padding:26px 32px 30px 32px;border-top:1px solid #262A35;margin-top:22px;"
+              >
+                <p style="margin:0 0 12px 0;font-size:13px;color:#8B91A1;">
+                  Precisas de ajuda? Fala connosco pelo
+                  <a
+                    href="https://wa.me/258835030915"
+                    style="color:#F97316;text-decoration:none;font-weight:600;"
+                    >WhatsApp do suporte</a
+                  >.
+                </p>
+                <p style="margin:0 0 6px 0;font-size:12px;color:#6E7484;">
+                  <a href="{{ .SiteURL }}/termos" style="color:#8B91A1;text-decoration:underline;"
+                    >Termos de uso</a
+                  >
+                  &nbsp;·&nbsp;
+                  <a
+                    href="{{ .SiteURL }}/privacidade"
+                    style="color:#8B91A1;text-decoration:underline;"
+                    >Privacidade</a
+                  >
+                </p>
+                <p style="margin:0;font-size:12px;color:#6E7484;">
+                  © 2026 AlphaGamer · Recargas, gift cards e contas de jogos · Moçambique
+                </p>
+              </td>
+            </tr>
+          </table>
+
+          <p style="max-width:600px;margin:16px auto 0 auto;font-size:11px;line-height:1.6;color:#565C6B;text-align:center;">
+            Este email foi enviado a {{ .Email }} porque criaste uma conta AlphaGamer.
+          </p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

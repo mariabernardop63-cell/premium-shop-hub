@@ -99,6 +99,8 @@ export function authErrorMessage(error: { message?: string } | null | undefined)
     return "Introduz um email válido.";
   if (lower.includes("database error") || lower.includes("failed to fetch"))
     return "Falha de ligação. Verifica a tua internet e tenta outra vez.";
+  if (lower.includes("error sending confirmation") || lower.includes("unexpected_failure"))
+    return "Não foi possível enviar o email de confirmação. Tenta novamente dentro de um minuto.";
   if (
     lower.includes("upstream request timeout") ||
     lower.includes("gateway") ||
