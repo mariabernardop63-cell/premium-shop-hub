@@ -25,6 +25,37 @@ type Errors = Partial<Record<"name" | "email" | "password" | "confirm" | "terms"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// Reenviar código: 30s de espera entre envios, máximo de 3 emails e depois
+// 30 minutos de pausa. Guardado em localStorage para sobreviver a reloads.
+const RESEND_COOLDOWN_MS = 30_000;
+const RESEND_MAX = 3;
+const RESEND_BLOCK_MS = 30 * 60_000;
+
+type ResendState = { count: number; cooldownUntil: number; blockedUntil: number };
+
+const readResendState = (key: string): ResendState => {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return { count: 0, cooldownUntil: 0, blockedUntil: 0 };
+    const saved = JSON.parse(raw) as Partial<ResendState>;
+    return {
+      count: Number(saved.count) || 0,
+      cooldownUntil: Number(saved.cooldownUntil) || 0,
+      blockedUntil: Number(saved.blockedUntil) || 0,
+    };
+  } catch {
+    return { count: 0, cooldownUntil: 0, blockedUntil: 0 };
+  }
+};
+
+const writeResendState = (key: string, state: ResendState) => {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(state));
+  } catch {
+    // localStorage indisponível: o limite continua a valer nesta sessão.
+  }
+};
+
 export function AuthScreen({
   open,
   onOpenChange,
@@ -58,6 +89,8 @@ export function AuthScreen({
     phase: "idle",
   });
   const animTimer = useRef<number | undefined>(undefined);
+  // Relógio para a contagem decrescente do reenvio (actualiza 1x/seg no ecrã do código).
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     if (!open) return;
@@ -73,6 +106,13 @@ export function AuthScreen({
 
   useEffect(() => () => window.clearTimeout(animTimer.current), []);
 
+  useEffect(() => {
+    if (view !== "otp") return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [view]);
+
   // Enquanto o ecrã do código está aberto, o diálogo não pode fechar sozinho
   // quando a sessão chegar (link do email / conta já confirmada): o utilizador
   // ainda tem de confirmar com o código.
@@ -87,6 +127,21 @@ export function AuthScreen({
   }, [notice]);
 
   const close = () => onOpenChange(false);
+
+  const resendKey = `ag_resend:${purpose}:${email.trim().toLowerCase()}`;
+  const resendState = readResendState(resendKey);
+  const resendCooldownLeft = Math.max(0, resendState.cooldownUntil - now);
+  const resendBlockedLeft = Math.max(0, resendState.blockedUntil - now);
+
+  // O email inicial também conta para a espera de 30s entre envios do servidor.
+  const seedResendCooldown = (type: Purpose) => {
+    const key = `ag_resend:${type}:${email.trim().toLowerCase()}`;
+    writeResendState(key, {
+      ...readResendState(key),
+      cooldownUntil: Date.now() + RESEND_COOLDOWN_MS,
+    });
+    setNow(Date.now());
+  };
 
   const switchView = (next: View) => {
     if (next === view) return;
@@ -184,6 +239,7 @@ export function AuthScreen({
       finish("Conta criada");
       return;
     }
+    seedResendCooldown("signup");
     switchView("otp");
     showNotice(`Enviamos um código de 6 dígitos para ${email.trim()}.`, "info");
   };
@@ -226,20 +282,40 @@ export function AuthScreen({
     }
     setPurpose("recovery");
     setCode("");
+    seedResendCooldown("recovery");
     switchView("otp");
     showNotice(`Enviamos um código de recuperação para ${email.trim()}.`, "info");
   };
 
   const handleResend = async () => {
+    const current = Date.now();
+    const state = readResendState(resendKey);
+    if (loading || current < state.blockedUntil || current < state.cooldownUntil) return;
     setNotice("");
     setLoading(true);
     const result = await auth.resendOtp({ email, type: purpose });
     setLoading(false);
+    const sentAt = Date.now();
+    if (!result.ok) {
+      // Mesmo em erro, segura 30s para não martelar o servidor.
+      writeResendState(resendKey, { ...state, cooldownUntil: sentAt + RESEND_COOLDOWN_MS });
+      setNow(sentAt);
+      showNotice(result.error ?? "Não foi possível reenviar o código.");
+      return;
+    }
+    const count = state.count + 1;
+    const next: ResendState = {
+      count,
+      cooldownUntil: sentAt + RESEND_COOLDOWN_MS,
+      blockedUntil: count >= RESEND_MAX ? sentAt + RESEND_BLOCK_MS : 0,
+    };
+    writeResendState(resendKey, next);
+    setNow(sentAt);
     showNotice(
-      result.ok
-        ? `Novo código enviado para ${email.trim()}.`
-        : (result.error ?? "Não foi possível reenviar o código."),
-      result.ok ? "info" : "error",
+      count >= RESEND_MAX
+        ? `Já enviamos ${RESEND_MAX} códigos. Por segurança, volta a tentar dentro de 30 minutos.`
+        : `Novo código enviado para ${email.trim()}.`,
+      "info",
     );
   };
 
@@ -828,10 +904,19 @@ export function AuthScreen({
                         <button
                           type="button"
                           onClick={handleResend}
-                          disabled={loading}
+                          disabled={loading || resendCooldownLeft > 0 || resendBlockedLeft > 0}
                           className="inline-flex items-center gap-1.5 text-primary transition-colors hover:opacity-80 disabled:opacity-60"
                         >
-                          <RefreshCw size={13} /> Reenviar código
+                          <RefreshCw size={13} />
+                          {resendBlockedLeft > 0
+                            ? `Tenta mais tarde (${
+                                resendBlockedLeft > 60_000
+                                  ? `${Math.ceil(resendBlockedLeft / 60_000)} min`
+                                  : `${Math.ceil(resendBlockedLeft / 1000)}s`
+                              })`
+                            : resendCooldownLeft > 0
+                              ? `Reenviar em ${Math.ceil(resendCooldownLeft / 1000)}s`
+                              : "Reenviar código"}
                         </button>
                       </div>
                     </form>
