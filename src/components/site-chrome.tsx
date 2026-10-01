@@ -15,6 +15,7 @@ import { AuthScreen } from "@/components/auth-screen";
 import { WhatsAppIcon } from "@/components/brand-icons";
 import { ChromeContext, type AuthMode } from "@/components/chrome-context";
 import { Checkout } from "@/components/checkout";
+import { CampaignModal } from "@/components/campaign-modal";
 import { GroupChat } from "@/components/group-chat";
 import { ProfileModal } from "@/components/profile-modal";
 import { RouteSkeleton } from "@/components/route-skeleton";
@@ -137,6 +138,43 @@ export function SiteChrome({ children }: { children: ReactNode }) {
       window.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
     };
+  }, [location.pathname]);
+
+  const [navScrolled, setNavScrolled] = useState(false);
+  const detailParts = location.pathname.split("/").filter(Boolean);
+  const navDetail =
+    (detailParts[0] === "acc" || detailParts[0] === "loja") && detailParts.length >= 2;
+  const navHidden = navDetail || navScrolled;
+
+  useEffect(() => {
+    setNavScrolled(false);
+    let lastY = window.scrollY;
+    let acc = 0;
+    let ignoreUntil = 0;
+    const onScroll = () => {
+      const y = window.scrollY;
+      // Logo após esconder/mostrar, o browser compensa o scroll pelo colapso
+      // do próprio menu (vários eventos seguidos) — ignoramos essa janela para
+      // não entrar em oscilação; o delta acumulado faz o resto.
+      if (performance.now() < ignoreUntil) {
+        lastY = y;
+        acc = 0;
+        return;
+      }
+      acc += y - lastY;
+      lastY = y;
+      if (acc > 24) {
+        setNavScrolled(true);
+        acc = 0;
+        ignoreUntil = performance.now() + 400;
+      } else if (acc < -24) {
+        setNavScrolled(false);
+        acc = 0;
+        ignoreUntil = performance.now() + 400;
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
   }, [location.pathname]);
 
   const startAuth = (mode: AuthMode = "signin") => {
@@ -306,8 +344,13 @@ export function SiteChrome({ children }: { children: ReactNode }) {
             </div>
 
             <nav
-              className="grid grid-cols-4 gap-1.5 pb-2.5 md:hidden"
+              className={`grid grid-cols-4 gap-1.5 overflow-hidden transition-[max-height,opacity,transform] duration-300 ease-out md:hidden ${
+                navHidden
+                  ? "invisible pointer-events-none max-h-0 -translate-y-2 pb-0 opacity-0"
+                  : "max-h-32 pb-2.5 opacity-100"
+              }`}
               aria-label="Navegação principal"
+              aria-hidden={navHidden}
             >
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
@@ -496,6 +539,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
 
         <SupportChat seed={chatSeed} open={chatOpen} onOpenChange={setChatOpen} />
         <GroupChat open={groupOpen} onOpenChange={setGroupOpen} />
+        <CampaignModal />
         <Checkout
           open={checkoutOpen}
           item={checkoutItem}

@@ -250,6 +250,7 @@ export async function setSupportAi(sessionId: string, enabled: boolean): Promise
 export type LiveTable =
   | "profiles"
   | "orders"
+  | "negotiations"
   | "products"
   | "accounts"
   | "notes"

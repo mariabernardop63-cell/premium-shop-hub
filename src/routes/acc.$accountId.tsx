@@ -1,10 +1,14 @@
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { ArrowLeft, Calendar, Check, Hash, MapPin, Shield, Star, User } from "lucide-react";
-import { useEffect } from "react";
+import { ArrowLeft, Calendar, Check, Hash, Info, MapPin, Shield, Star, User } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useAuth } from "@/components/auth-provider";
 import { BuyBar } from "@/components/buy-bar";
 import { Gallery } from "@/components/gallery";
 import { useChrome } from "@/components/chrome-context";
 import { useCatalog } from "@/components/catalog-provider";
+import { createNegotiation } from "@/lib/db";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/acc/$accountId")({
   head: () => ({
@@ -24,7 +28,14 @@ function AccountDetails() {
   const { accountId } = Route.useParams();
   const { openChat, openCheckout, setBuyBar } = useChrome();
   const { accounts } = useCatalog();
+  const { user } = useAuth();
   const account = accounts.find((entry) => entry.id === accountId);
+  const [negOpen, setNegOpen] = useState(false);
+  const [negValue, setNegValue] = useState("");
+  const [negWhats, setNegWhats] = useState("");
+  const [negBusy, setNegBusy] = useState(false);
+  const [negSent, setNegSent] = useState(false);
+  const [negError, setNegError] = useState<string | null>(null);
 
   useEffect(() => {
     setBuyBar(true);
@@ -51,6 +62,7 @@ function AccountDetails() {
   }
 
   const sold = account.status.trim().toLowerCase() === "vendida";
+  const negotiable = account.negotiable !== false;
 
   const specs = [
     { icon: Star, label: "Nível", value: String(account.level) },
@@ -63,6 +75,41 @@ function AccountDetails() {
       ? [{ icon: Hash, label: "ID da conta", value: account.accountId.trim() }]
       : []),
   ];
+
+  const openNegotiation = () => {
+    setNegSent(false);
+    setNegError(null);
+    setNegOpen(true);
+  };
+
+  const submitNegotiation = async () => {
+    const amount = Number(negValue.replace(",", "."));
+    const digits = negWhats.replace(/\D/g, "");
+    if (!(amount > 0)) {
+      setNegError("Coloca o valor que queres oferecer.");
+      return;
+    }
+    if (digits.length < 9) {
+      setNegError("Coloca um número de WhatsApp válido.");
+      return;
+    }
+    const whatsapp = digits.startsWith("258") ? digits : `258${digits}`;
+    setNegBusy(true);
+    setNegError(null);
+    const result = await createNegotiation({
+      accountId: account.id,
+      accountName: account.name,
+      offerAmount: amount,
+      whatsapp,
+      userId: user?.id ?? null,
+    });
+    setNegBusy(false);
+    if (!result.ok) {
+      setNegError(result.error ?? "Não foi possível enviar a proposta.");
+      return;
+    }
+    setNegSent(true);
+  };
 
   return (
     <>
@@ -101,7 +148,9 @@ function AccountDetails() {
               </span>
             </div>
 
-            <h1 className="mt-3 font-display text-3xl font-bold sm:text-4xl">{account.name}</h1>
+            <h1 className="mt-3 break-words font-display text-3xl font-bold leading-snug line-clamp-2 sm:text-4xl">
+              {account.name}
+            </h1>
             <p className="mt-2 text-muted-foreground">{account.description}</p>
 
             <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -133,6 +182,13 @@ function AccountDetails() {
               </ul>
             </div>
 
+            {!negotiable && !sold && (
+              <p className="mt-6 flex items-start gap-2 rounded-lg border border-amber-400/40 bg-amber-400/10 p-3.5 text-sm leading-relaxed text-amber-600 dark:text-amber-400">
+                <Info size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+                Esta conta não está disponível para negociação. Só pode ser comprada directamente.
+              </p>
+            )}
+
             <div className="mt-6 flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
@@ -163,12 +219,21 @@ function AccountDetails() {
                     Comprar conta
                   </button>
                 )}
-                <button
-                  onClick={() => openChat()}
-                  className="rounded-md border border-border bg-background px-5 py-3 text-sm font-medium transition-colors hover:border-primary/60"
-                >
-                  {sold ? "Perguntar por semelhantes" : "Falar no chat"}
-                </button>
+                {sold ? (
+                  <button
+                    onClick={() => openChat()}
+                    className="rounded-md border border-border bg-background px-5 py-3 text-sm font-medium transition-colors hover:border-primary/60"
+                  >
+                    Perguntar por semelhantes
+                  </button>
+                ) : negotiable ? (
+                  <button
+                    onClick={openNegotiation}
+                    className="rounded-md border border-border bg-background px-5 py-3 text-sm font-medium transition-colors hover:border-primary/60"
+                  >
+                    Negociar
+                  </button>
+                ) : null}
               </div>
             </div>
 
@@ -180,13 +245,15 @@ function AccountDetails() {
       </div>
 
       <BuyBar eyebrow={`${account.name} · ${account.gameLabel}`} price={account.price}>
-        <button
-          onClick={() => openChat()}
-          className="rounded-md border border-border bg-surface px-4 py-2.5 text-sm font-medium transition-colors hover:border-primary/60 sm:px-5 sm:py-3"
-        >
-          <span className="hidden sm:inline">Falar no chat</span>
-          <span className="sm:hidden">Chat</span>
-        </button>
+        {(sold || negotiable) && (
+          <button
+            onClick={() => (sold ? openChat() : openNegotiation())}
+            className="rounded-md border border-border bg-surface px-4 py-2.5 text-sm font-medium transition-colors hover:border-primary/60 sm:px-5 sm:py-3"
+          >
+            <span className="hidden sm:inline">{sold ? "Falar no chat" : "Negociar"}</span>
+            <span className="sm:hidden">{sold ? "Chat" : "Negociar"}</span>
+          </button>
+        )}
         <button
           disabled={sold}
           onClick={() =>
@@ -205,6 +272,106 @@ function AccountDetails() {
           {sold ? "Conta vendida" : "Comprar conta"}
         </button>
       </BuyBar>
+
+      <DialogPrimitive.Root open={negOpen} onOpenChange={setNegOpen}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="ag-overlay fixed inset-0 z-50 bg-black/75 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:pointer-events-none" />
+
+          <DialogPrimitive.Content
+            aria-describedby={undefined}
+            className={cn(
+              "fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-background outline-none",
+              "sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:w-[min(calc(100%-2rem),26rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:overflow-y-auto sm:rounded-2xl sm:border sm:border-border sm:bg-surface sm:shadow-2xl",
+              "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:pointer-events-none",
+            )}
+          >
+            <div className="flex-1 overflow-y-auto p-5">
+              <DialogPrimitive.Title className="font-display text-lg font-bold">
+                {negSent ? "Proposta enviada" : `Negociar ${account.name}`}
+              </DialogPrimitive.Title>
+
+              {negSent ? (
+                <>
+                  <div className="mt-3 rounded-lg border border-[#0f9d58]/30 bg-[#0f9d58]/10 p-3.5 text-sm leading-relaxed text-foreground">
+                    A tua proposta chegou à equipa. Vamos te contactar pelo teu WhatsApp assim que
+                    pudermos.
+                  </div>
+                  <DialogPrimitive.Close asChild>
+                    <button
+                      type="button"
+                      className="mt-4 inline-flex h-10 w-full items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                    >
+                      Fechar
+                    </button>
+                  </DialogPrimitive.Close>
+                </>
+              ) : (
+                <>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Indica o valor que queres oferecer e o teu WhatsApp — a equipa responde-te
+                    directo.
+                  </p>
+
+                  <div className="mt-4 space-y-3">
+                    <div>
+                      <label
+                        htmlFor="neg-value"
+                        className="block font-mono text-[11px] uppercase tracking-widest text-muted-foreground"
+                      >
+                        Valor que queres oferecer (MT)
+                      </label>
+                      <input
+                        id="neg-value"
+                        inputMode="decimal"
+                        value={negValue}
+                        onChange={(event) => setNegValue(event.target.value)}
+                        placeholder="Ex.: 450"
+                        className="mt-1.5 h-10 w-full rounded-md border border-input bg-surface px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="neg-phone"
+                        className="block font-mono text-[11px] uppercase tracking-widest text-muted-foreground"
+                      >
+                        O teu WhatsApp
+                      </label>
+                      <input
+                        id="neg-phone"
+                        inputMode="tel"
+                        value={negWhats}
+                        onChange={(event) => setNegWhats(event.target.value)}
+                        placeholder="84 123 4567"
+                        className="mt-1.5 h-10 w-full rounded-md border border-input bg-surface px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                      />
+                    </div>
+                  </div>
+
+                  {negError && <p className="mt-3 text-xs text-destructive">{negError}</p>}
+
+                  <button
+                    type="button"
+                    onClick={() => void submitNegotiation()}
+                    disabled={negBusy}
+                    className="mt-4 inline-flex h-10 w-full items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-60"
+                  >
+                    {negBusy ? "A enviar…" : "Enviar proposta"}
+                  </button>
+
+                  <DialogPrimitive.Close asChild>
+                    <button
+                      type="button"
+                      className="mt-2 inline-flex h-10 w-full items-center justify-center rounded-md border border-border px-5 text-sm font-medium transition-colors hover:border-primary/60"
+                    >
+                      Cancelar
+                    </button>
+                  </DialogPrimitive.Close>
+                </>
+              )}
+            </div>
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
     </>
   );
 }

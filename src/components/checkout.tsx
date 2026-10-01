@@ -40,7 +40,7 @@ import {
   isFreeShipping,
   shippingFor,
 } from "@/lib/mozambique";
-import { createOrder, markAccountSold, uploadProof } from "@/lib/db";
+import { createOrder, uploadProof } from "@/lib/db";
 import { parseMT } from "@/lib/format";
 import { PHONE_DIGITS, isPhoneComplete, normalizePhone, phoneHint } from "@/lib/phone";
 import { cn } from "@/lib/utils";
@@ -182,7 +182,7 @@ export function Checkout({
   onOpenChange: (open: boolean) => void;
 }) {
   const { user, profile } = useAuth();
-  const { payment, refetch } = useCatalog();
+  const { payment } = useCatalog();
   const [step, setStep] = useState<Step>("form");
   const [qty, setQty] = useState(1);
   const [province, setProvince] = useState("");
@@ -316,10 +316,6 @@ export function Checkout({
     if (!result.ok) {
       console.error("alpha: não foi possível criar o pedido", result.error);
       setSaveError("não foi possível guardar o pedido");
-    } else if (item.kind === "account") {
-      // Conta vendida: continua listada mas deixa de poder ser comprada.
-      const sold = await markAccountSold(item.id);
-      if (sold.ok) refetch();
     }
     setReference(ref);
     setPlacedAt(orderTimestamp());
@@ -971,9 +967,15 @@ export function Checkout({
                   </span>
                   <h2 className="mt-4 font-display text-xl font-bold">Pedido enviado</h2>
                   <p className="mx-auto mt-1.5 max-w-md text-sm text-muted-foreground">
-                    Recebemos o teu pedido. A equipa confirma a transferência e recebe uma
-                    notificação assim que o pagamento entrar.
+                    {item.kind === "account"
+                      ? "Recebemos o teu pedido. Se o pagamento for feito de forma correcta, os dados da conta — passe, email e email de recuperação — serão enviados para o teu WhatsApp."
+                      : "Recebemos o teu pedido. A equipa confirma a transferência e recebe uma notificação assim que o pagamento entrar."}
                   </p>
+                  {item.kind === "account" && (
+                    <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+                      A equipa AlphaGamer está disponível para te atender a qualquer momento.
+                    </p>
+                  )}
                 </div>
 
                 <div className="mt-5 overflow-hidden rounded-xl border border-border bg-surface">

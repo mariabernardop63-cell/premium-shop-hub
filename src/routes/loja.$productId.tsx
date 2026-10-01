@@ -1,11 +1,18 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { ArrowLeft, Check, Truck } from "lucide-react";
-import { useEffect } from "react";
+import { ArrowLeft, Check, Star, Truck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useAuth } from "@/components/auth-provider";
 import { BuyBar } from "@/components/buy-bar";
 import { Gallery } from "@/components/gallery";
 import { ProductPhoto } from "@/components/product-photo";
 import { useChrome } from "@/components/chrome-context";
 import { useCatalog } from "@/components/catalog-provider";
+import {
+  fetchProductReviews,
+  fetchUserOrders,
+  saveProductReview,
+  type ProductReviewRow,
+} from "@/lib/db";
 
 export const Route = createFileRoute("/loja/$productId")({
   head: () => ({
@@ -25,12 +32,79 @@ function ProductDetails() {
   const { productId } = Route.useParams();
   const { openChat, openCheckout, setBuyBar } = useChrome();
   const { phones } = useCatalog();
+  const { user, profile } = useAuth();
   const phone = phones.find((entry) => entry.id === productId);
+  const [reviews, setReviews] = useState<ProductReviewRow[]>([]);
+  const [eligible, setEligible] = useState(false);
+  const [myRating, setMyRating] = useState(3);
+  const [myComment, setMyComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setBuyBar(true);
     return () => setBuyBar(false);
   }, [setBuyBar]);
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      const rows = await fetchProductReviews(productId);
+      if (!alive) return;
+      if (rows) setReviews(rows);
+      const mine = rows?.find((row) => row.user_id === user?.id);
+      setMyRating(mine?.rating ?? 3);
+      setMyComment(mine?.comment ?? "");
+      setNotice(null);
+      if (user) {
+        const orders = await fetchUserOrders(user.id);
+        if (!alive) return;
+        setEligible(
+          Boolean(orders?.some((order) => order.kind === "produto" && order.item_id === productId)),
+        );
+      } else {
+        setEligible(false);
+      }
+    };
+    void load();
+    return () => {
+      alive = false;
+    };
+  }, [productId, user]);
+
+  const submitReview = async () => {
+    if (!user || busy) return;
+    setBusy(true);
+    setNotice(null);
+    const result = await saveProductReview({
+      productId,
+      userId: user.id,
+      userName: profile?.full_name?.trim() || profile?.email || "Cliente AlphaGamer",
+      rating: myRating,
+      comment: myComment,
+    });
+    setBusy(false);
+    if (!result.ok) {
+      setNotice(result.error ?? "Não foi possível guardar a avaliação.");
+      return;
+    }
+    setNotice("Avaliação enviada. Obrigado!");
+    const rows = await fetchProductReviews(productId);
+    if (rows) setReviews(rows);
+  };
+
+  const average = reviews.length
+    ? Math.round(reviews.reduce((sum, row) => sum + row.rating, 0) / reviews.length)
+    : 3;
+
+  const stars = (value: number, size = 15) =>
+    [1, 2, 3, 4, 5].map((star) => (
+      <Star
+        key={star}
+        size={size}
+        className={star <= value ? "fill-accent text-accent" : "text-muted-foreground/40"}
+      />
+    ));
 
   if (!phone) {
     return (
@@ -107,6 +181,97 @@ function ProductDetails() {
                   </li>
                 ))}
               </ul>
+            </div>
+
+            <div className="mt-6 rounded-lg border border-border bg-surface p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+                  Avaliações
+                </p>
+                <div className="flex items-center gap-1.5">
+                  {stars(average)}
+                  <span className="ml-1 text-xs text-muted-foreground">
+                    {average} de 5 · {reviews.length} avaliação
+                    {reviews.length === 1 ? "" : "ões"}
+                  </span>
+                </div>
+              </div>
+
+              {reviews.length > 0 ? (
+                <ul className="mt-3 space-y-3">
+                  {reviews.map((row) => (
+                    <li
+                      key={row.id}
+                      className="border-t border-border pt-3 first:border-t-0 first:pt-0"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-medium">{row.user_name || "Cliente"}</span>
+                        <span className="flex items-center gap-1">{stars(row.rating, 13)}</span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {new Date(row.created_at).toLocaleDateString("pt-PT", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          year: "numeric",
+                        })}
+                      </p>
+                      {row.comment && <p className="mt-1 text-sm">{row.comment}</p>}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-3 text-sm text-muted-foreground">
+                  Ainda não há avaliações deste produto.
+                </p>
+              )}
+
+              {eligible && user ? (
+                <div className="mt-4 border-t border-border pt-4">
+                  <p className="text-sm font-medium">Avaliar este produto</p>
+                  <div className="mt-2 flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        onClick={() => setMyRating(star)}
+                        aria-label={`Dar ${star} estrela${star > 1 ? "s" : ""}`}
+                        className="p-0.5"
+                      >
+                        <Star
+                          size={22}
+                          className={
+                            star <= myRating
+                              ? "fill-accent text-accent"
+                              : "text-muted-foreground/40 transition-colors hover:text-accent"
+                          }
+                        />
+                      </button>
+                    ))}
+                  </div>
+                  <textarea
+                    value={myComment}
+                    onChange={(event) => setMyComment(event.target.value)}
+                    rows={2}
+                    placeholder="Comentário (opcional)"
+                    className="mt-3 w-full rounded-md border border-input bg-surface px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void submitReview()}
+                    disabled={busy}
+                    className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-60"
+                  >
+                    {busy ? "A enviar…" : "Enviar avaliação"}
+                  </button>
+                  {notice && <p className="mt-2 text-xs text-accent">{notice}</p>}
+                </div>
+              ) : (
+                <p className="mt-3 text-xs text-muted-foreground">
+                  {user
+                    ? "Só quem comprou este produto pode avaliar."
+                    : "Entra na tua conta com uma compra deste produto para avaliares."}
+                </p>
+              )}
             </div>
 
             <div className="mt-6 flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">

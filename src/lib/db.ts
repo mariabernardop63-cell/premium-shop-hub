@@ -45,6 +45,7 @@ export type AccountRow = {
   gallery: string[];
   featured: boolean;
   active: boolean;
+  negotiable: boolean;
   position: number;
   created_at?: string;
   updated_at?: string;
@@ -247,6 +248,7 @@ export const rowToAccount = (row: AccountRow): Account => ({
   description: row.description,
   highlights: toList(row.highlights),
   gallery: toList(row.gallery),
+  negotiable: row.negotiable !== false,
 });
 
 export async function saveProduct(row: ProductRow): Promise<DbResult> {
@@ -358,7 +360,7 @@ export async function createOrder(input: CreateOrderInput): Promise<DbResult> {
       unit_price: input.unitPrice,
       freight: input.freight,
       amount: input.amount,
-      status: "pendente",
+      status: input.kind === "produto" ? "concluido" : "pendente",
       buyer_name: input.buyerName,
       buyer_email: input.buyerEmail,
       buyer_phone: input.buyerPhone,
@@ -439,4 +441,107 @@ export function isOnline(lastSeen: string | null | undefined, limitSeconds = 90)
   const time = Date.parse(lastSeen);
   if (Number.isNaN(time)) return false;
   return Date.now() - time <= limitSeconds * 1000;
+}
+
+/* ---------------------------------------------------------------- avaliações */
+
+export type ProductReviewRow = {
+  id: string;
+  product_id: string;
+  user_id: string;
+  user_name: string;
+  rating: number;
+  comment: string | null;
+  created_at: string;
+};
+
+export async function fetchProductReviews(productId: string): Promise<ProductReviewRow[] | null> {
+  try {
+    const { data, error } = await publicSupabase
+      .from("product_reviews")
+      .select("*")
+      .eq("product_id", productId)
+      .order("created_at", { ascending: false });
+    if (error) return null;
+    return (data ?? []) as ProductReviewRow[];
+  } catch {
+    return null;
+  }
+}
+
+export type SaveProductReviewInput = {
+  productId: string;
+  userId: string;
+  userName: string;
+  rating: number;
+  comment?: string | undefined;
+};
+
+export async function saveProductReview(input: SaveProductReviewInput): Promise<DbResult> {
+  try {
+    const { error } = await supabase.from("product_reviews").upsert(
+      {
+        product_id: input.productId,
+        user_id: input.userId,
+        user_name: input.userName,
+        rating: input.rating,
+        comment: input.comment?.trim() ? input.comment.trim() : null,
+      },
+      { onConflict: "product_id,user_id" },
+    );
+    if (error) return { ok: false, error: message(error) };
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: message(error) };
+  }
+}
+
+/* --------------------------------------------------------------- negociações */
+
+export type NegotiationRow = {
+  id: string;
+  account_id: string | null;
+  account_name: string;
+  offer_amount: number;
+  whatsapp: string;
+  user_id: string | null;
+  status: string;
+  created_at: string;
+};
+
+export const fetchNegotiations = () =>
+  selectAll<NegotiationRow>("negotiations", { column: "created_at", ascending: false });
+
+export type CreateNegotiationInput = {
+  accountId?: string | undefined;
+  accountName: string;
+  offerAmount: number;
+  whatsapp: string;
+  userId?: string | null;
+};
+
+export async function createNegotiation(input: CreateNegotiationInput): Promise<DbResult> {
+  try {
+    const { error } = await publicSupabase.from("negotiations").insert({
+      account_id: input.accountId ?? null,
+      account_name: input.accountName,
+      offer_amount: input.offerAmount,
+      whatsapp: input.whatsapp,
+      user_id: input.userId ?? null,
+    });
+    if (error) return { ok: false, error: message(error) };
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: message(error) };
+  }
+}
+
+export async function updateNegotiation(id: string, status: string): Promise<DbResult> {
+  try {
+    const { error } = await supabase.from("negotiations").update({ status }).eq("id", id);
+    if (error) return { ok: false, error: message(error) };
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: message(error) };
+  }
 }

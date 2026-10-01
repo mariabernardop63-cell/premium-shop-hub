@@ -1,19 +1,26 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
   CheckCheck,
   Eye,
+  Gamepad2,
+  Gem,
+  Handshake,
   Info,
   Loader2,
   Lock,
   Paperclip,
   Send,
   Smile,
+  Store,
   Users,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { useChrome } from "@/components/chrome-context";
+import { SellAccountModal } from "@/components/sell-account";
 import { fetchProfiles, isOnline, type ProfileAccount } from "@/lib/db";
 import {
   chatWindowStart,
@@ -89,6 +96,35 @@ const dayOf = (iso: string): string => {
 const DAY_TODAY = "Hoje";
 
 const FAKE_MEMBERS = 280;
+
+type ChatAd = { tag: string; title: string; text: string; cta: string };
+
+const CHAT_ADS: ChatAd[] = [
+  {
+    tag: "Recarga Free Fire",
+    title: "100 diamantes por 78 MT",
+    text: "Entrega instantânea no servidor africano — recarrega agora e continua a jogar sem parar.",
+    cta: "Comprar · 78 MT",
+  },
+  {
+    tag: "Contas prontas",
+    title: "ACC Free Fire à venda",
+    text: "Nível, ID e fotos visíveis antes da compra, com entrega acompanhada pela equipa.",
+    cta: "Ver contas",
+  },
+  {
+    tag: "Vender conta",
+    title: "Tens uma conta parada?",
+    text: "Vende-a na AlphaGamer: o preço é definido por ti e nós tratamos do resto.",
+    cta: "Vender conta",
+  },
+  {
+    tag: "Loja AlphaGamer",
+    title: "Smartphones novos e 2ª mão",
+    text: "Entrega em todas as províncias de Moçambique, com compra protegida.",
+    cta: "Ver loja",
+  },
+];
 
 const blockDownload = (event: SyntheticEvent) => {
   event.preventDefault();
@@ -169,6 +205,8 @@ export function GroupChat({
   onOpenChange: (v: boolean) => void;
 }) {
   const { user, profile } = useAuth();
+  const { openCheckout, requireAuth } = useChrome();
+  const [sellOpen, setSellOpen] = useState(false);
   const displayName =
     profile?.full_name ?? (user?.user_metadata?.["full_name"] as string | undefined) ?? "Tu";
 
@@ -286,6 +324,28 @@ export function GroupChat({
   // Janela rolante de 2 dias: só ontem + hoje ficam visíveis no grupo.
   const windowStart = chatWindowStart().getTime();
   const visibleRows = rows?.filter((row) => Date.parse(row.created_at) >= windowStart) ?? null;
+
+  // Anúncios naturais: entram a cada 5, 7 ou 10 mensagens e alternam 4 ofertas.
+  const feed = useMemo(() => {
+    if (visibleRows === null) return null;
+    type FeedItem =
+      { kind: "msg"; row: ChatMessageRow; index: number } | { kind: "ad"; ad: number };
+    const items: FeedItem[] = [];
+    const gaps = [5, 7, 10];
+    let since = 0;
+    let ads = 0;
+    visibleRows.forEach((row, index) => {
+      items.push({ kind: "msg", row, index });
+      since += 1;
+      const gap = gaps[ads % gaps.length] ?? Number.POSITIVE_INFINITY;
+      if (since >= gap) {
+        items.push({ kind: "ad", ad: ads });
+        ads += 1;
+        since = 0;
+      }
+    });
+    return items;
+  }, [visibleRows]);
 
   const memberOf = (row: ChatMessageRow): Member => {
     if (row.author_id && row.author_id === user?.id) return me;
@@ -509,13 +569,98 @@ export function GroupChat({
                     </div>
                   )}
 
-                  {visibleRows?.map((row, index) => {
+                  {feed?.map((item) => {
+                    if (item.kind === "ad") {
+                      const variant = item.ad % CHAT_ADS.length;
+                      const ad = CHAT_ADS[variant];
+                      if (!ad) return null;
+                      return (
+                        <div key={`ad-${item.ad}`} className="my-1.5 flex justify-center px-1">
+                          <div className="w-full max-w-[26rem] overflow-hidden rounded-xl border border-primary/30 bg-gradient-to-br from-primary/15 via-[#18222d] to-[#18222d] px-3.5 py-3 shadow-md">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-widest text-accent">
+                                {variant === 0 && <Gem size={11} aria-hidden="true" />}
+                                {variant === 1 && <Gamepad2 size={11} aria-hidden="true" />}
+                                {variant === 2 && <Handshake size={11} aria-hidden="true" />}
+                                {variant === 3 && <Store size={11} aria-hidden="true" />}
+                                {ad.tag}
+                              </span>
+                              <span className="rounded-sm bg-white/10 px-1.5 py-px font-mono text-[9px] uppercase tracking-wide text-[#8696a0]">
+                                Anúncio
+                              </span>
+                            </div>
+                            <p className="mt-1.5 font-display text-sm font-semibold text-white">
+                              {ad.title}
+                            </p>
+                            <p className="mt-0.5 text-[12px] leading-snug text-[#8696a0]">
+                              {ad.text}
+                            </p>
+                            <div className="mt-2.5 flex justify-end">
+                              {variant === 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onOpenChange(false);
+                                    openCheckout({
+                                      kind: "recharge",
+                                      id: "ff-100",
+                                      name: "100 Diamantes",
+                                      price: "78 MT",
+                                      subtitle: "Free Fire África",
+                                      detail: "entrega rápida · recarga instantânea",
+                                      gameId: "free-fire",
+                                      group: "Recargas",
+                                    });
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                                >
+                                  {ad.cta}
+                                </button>
+                              )}
+                              {variant === 1 && (
+                                <Link
+                                  to="/acc"
+                                  onClick={() => onOpenChange(false)}
+                                  className="inline-flex items-center gap-1.5 rounded-md bg-[#0f9d58] px-3 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+                                >
+                                  {ad.cta}
+                                </Link>
+                              )}
+                              {variant === 2 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onOpenChange(false);
+                                    requireAuth(() => setSellOpen(true));
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-md bg-[#25D366] px-3 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+                                >
+                                  {ad.cta}
+                                </button>
+                              )}
+                              {variant === 3 && (
+                                <Link
+                                  to="/loja"
+                                  onClick={() => onOpenChange(false)}
+                                  className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
+                                >
+                                  {ad.cta}
+                                </Link>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    }
+                    const row = item.row;
+                    const index = item.index;
                     const mine = !!row.author_id && row.author_id === user?.id;
                     const pending = mine && pendingIds.includes(row.id);
                     const author = memberOf(row);
                     const day = dayOf(row.created_at);
-                    const prev = visibleRows[index - 1];
-                    const next = visibleRows[index + 1];
+                    const source = visibleRows ?? [];
+                    const prev = source[index - 1];
+                    const next = source[index + 1];
                     const prevDay = prev ? dayOf(prev.created_at) : null;
                     const prevAuthor = prev?.author_id ?? null;
                     const nextAuthor = next?.author_id ?? null;
@@ -682,6 +827,7 @@ export function GroupChat({
           )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
+      {sellOpen && <SellAccountModal onClose={() => setSellOpen(false)} />}
     </DialogPrimitive.Root>
   );
 }

@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   Globe,
+  Handshake,
   ImagePlus,
   LayoutDashboard,
   Loader2,
@@ -49,6 +50,7 @@ import { methodLogo } from "@/lib/checkout";
 import { useCatalog } from "@/components/catalog-provider";
 import {
   fetchAccounts,
+  fetchNegotiations,
   fetchNotes,
   fetchOrders,
   fetchProducts,
@@ -60,9 +62,11 @@ import {
   saveAccount,
   saveNote,
   saveProduct,
+  updateNegotiation,
   updateOrder,
   type AccountRow,
   type AdminOrder,
+  type NegotiationRow,
   type NoteRow,
   type ProductRow,
   type ProfileAccount,
@@ -125,6 +129,7 @@ type OrderView = {
 type AdminData = {
   profiles: ProfileAccount[] | null;
   orders: AdminOrder[] | null;
+  negotiations: NegotiationRow[] | null;
   notes: NoteRow[] | null;
   products: ProductRow[] | null;
   accounts: AccountRow[] | null;
@@ -565,6 +570,7 @@ type Tab =
   | "dashboard"
   | "users"
   | "orders"
+  | "negocios"
   | "sales"
   | "products"
   | "accounts"
@@ -576,6 +582,7 @@ const TABS: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "users", label: "Utilizadores", icon: Users },
   { id: "orders", label: "Compras", icon: ShoppingBag },
+  { id: "negocios", label: "Negociações", icon: Handshake },
   { id: "sales", label: "Vendas", icon: TrendingUp },
   { id: "products", label: "Produtos", icon: Package },
   { id: "accounts", label: "ACC · Contas", icon: Boxes },
@@ -587,6 +594,7 @@ const TABS: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
 const LIVE_TABLES = [
   "profiles",
   "orders",
+  "negotiations",
   "products",
   "accounts",
   "notes",
@@ -605,6 +613,7 @@ function AdminApp({ onLock }: { onLock: () => void }) {
   const [state, setState] = useState<{
     profiles: ProfileAccount[] | null;
     orders: AdminOrder[] | null;
+    negotiations: NegotiationRow[] | null;
     notes: NoteRow[] | null;
     products: ProductRow[] | null;
     accounts: AccountRow[] | null;
@@ -612,6 +621,7 @@ function AdminApp({ onLock }: { onLock: () => void }) {
   }>({
     profiles: null,
     orders: null,
+    negotiations: null,
     notes: null,
     products: null,
     accounts: null,
@@ -624,15 +634,16 @@ function AdminApp({ onLock }: { onLock: () => void }) {
     Promise.all([
       fetchProfiles(),
       fetchOrders(),
+      fetchNegotiations(),
       fetchNotes(),
       fetchProducts(),
       fetchAccounts(),
       fetchSupportSessions(),
-    ]).then(([profiles, orders, notes, products, accounts, sessions]) => {
+    ]).then(([profiles, orders, negotiations, notes, products, accounts, sessions]) => {
       // Respostas velhas ficam de fora: um fetch lento não pode repor contas que
       // já foram apagadas enquanto este pedido ainda andava a caminho.
       if (!alive || requestRef.current !== request) return;
-      setState({ profiles, orders, notes, products, accounts, sessions });
+      setState({ profiles, orders, negotiations, notes, products, accounts, sessions });
       setLoading(false);
     });
     return () => {
@@ -660,7 +671,9 @@ function AdminApp({ onLock }: { onLock: () => void }) {
       missing: loading
         ? []
         : [
-            ...(["profiles", "orders", "notes"] as const).filter((key) => state[key] === null),
+            ...(["profiles", "orders", "negotiations", "notes"] as const).filter(
+              (key) => state[key] === null,
+            ),
             ...(state.products === null ? ["products"] : []),
             ...(state.accounts === null ? ["accounts"] : []),
             ...(state.sessions === null ? ["support"] : []),
@@ -825,6 +838,7 @@ function AdminApp({ onLock }: { onLock: () => void }) {
             {tab === "dashboard" && <Dashboard />}
             {tab === "users" && <UsersPanel />}
             {tab === "orders" && <OrdersPanel />}
+            {tab === "negocios" && <NegotiationsPanel />}
             {tab === "products" && <ProductsPanel />}
             {tab === "accounts" && <AccountsPanel />}
             {tab === "sales" && <SalesPanel />}
@@ -884,7 +898,14 @@ function Dashboard() {
   const list = useMemo(() => orders ?? [], [orders]);
   const people = useMemo(() => profiles ?? [], [profiles]);
   const views = useMemo(() => list.map(orderView), [list]);
-  const total = views.reduce((sum, order) => sum + order.amount, 0);
+  const paidViews = useMemo(
+    () =>
+      views.filter((order) =>
+        ["pago", "enviado", "concluido", "verificado"].includes(order.status),
+      ),
+    [views],
+  );
+  const total = paidViews.reduce((sum, order) => sum + order.amount, 0);
   const online = people.filter((person) => isOnline(person.last_seen)).length;
   const pending = views.filter((order) => order.status === "pendente").length;
 
@@ -948,7 +969,7 @@ function Dashboard() {
         <StatCard
           label="Receita acumulada"
           value={formatMT(total)}
-          hint={`${formatMT(views.length ? total / views.length : 0)} ticket médio`}
+          hint={`${formatMT(paidViews.length ? total / paidViews.length : 0)} ticket médio`}
           icon={<Wallet size={16} />}
         />
       </div>
@@ -1014,7 +1035,7 @@ function Dashboard() {
               Ticket médio
             </p>
             <p className="mt-1 font-display text-xl font-bold">
-              {formatMT(views.length ? total / views.length : 0)}
+              {formatMT(paidViews.length ? total / paidViews.length : 0)}
             </p>
           </div>
         </section>
@@ -2411,6 +2432,7 @@ type EditableAccount = {
   highlights: string;
   featured: boolean;
   active: boolean;
+  negotiable: boolean;
 };
 
 const emptyAccount = (): EditableAccount => ({
@@ -2432,6 +2454,7 @@ const emptyAccount = (): EditableAccount => ({
   highlights: "",
   featured: false,
   active: true,
+  negotiable: true,
 });
 
 const GAME_OPTIONS = ["Free Fire", "Free Fire Brasil", "eFootball IOS", "PUBG Mobile", "Roblox"];
@@ -2472,6 +2495,7 @@ const accountFromRow = (row: AccountRow): EditableAccount => ({
   highlights: (Array.isArray(row.highlights) ? row.highlights : []).join("\n"),
   featured: row.featured === true,
   active: row.active !== false,
+  negotiable: row.negotiable !== false,
 });
 
 const accountToRow = (draft: EditableAccount, position: number): AccountRow => ({
@@ -2494,6 +2518,7 @@ const accountToRow = (draft: EditableAccount, position: number): AccountRow => (
   gallery: draft.gallery,
   featured: draft.featured,
   active: draft.active,
+  negotiable: draft.negotiable,
   position,
 });
 
@@ -2600,6 +2625,14 @@ function AccountsPanel() {
       items.findIndex((entry) => entry.id === item.id),
     );
     await persist({ ...item, status: sold ? "pronta a jogar" : "vendida" }, position);
+  };
+
+  const toggleNegotiable = async (item: EditableAccount) => {
+    const position = Math.max(
+      0,
+      items.findIndex((entry) => entry.id === item.id),
+    );
+    await persist({ ...item, negotiable: !item.negotiable }, position);
   };
 
   const addFeatured = async () => {
@@ -2817,6 +2850,29 @@ function AccountsPanel() {
                         <Star size={12} fill={account.featured ? "currentColor" : "none"} />
                       )}
                       {account.featured ? "Destaque" : "Destacar"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void run(`neg-${account.id}`, () => toggleNegotiable(account))}
+                      disabled={busyId !== null}
+                      title={
+                        account.negotiable
+                          ? "Desactivar negociação: esta conta passa a ser só compra directa"
+                          : "Permitir negociação nesta conta"
+                      }
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-60",
+                        account.negotiable
+                          ? "border-border text-muted-foreground hover:border-primary/60"
+                          : "border-amber-400/50 bg-amber-400/10 text-amber-500",
+                      )}
+                    >
+                      {busyId === `neg-${account.id}` ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <Handshake size={12} />
+                      )}
+                      {account.negotiable ? "Negociável" : "Sem negociação"}
                     </button>
                     <button
                       type="button"
@@ -3962,6 +4018,144 @@ const openWhatsApp = (message: string) =>
     "_blank",
     "noopener,noreferrer",
   );
+
+function NegotiationsPanel() {
+  const { negotiations, loading, refresh } = useAdminData();
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const copy = async (row: NegotiationRow) => {
+    try {
+      await navigator.clipboard.writeText(row.whatsapp);
+      setCopiedId(row.id);
+      window.setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      setCopiedId(null);
+    }
+  };
+
+  const toggle = async (row: NegotiationRow) => {
+    setBusyId(row.id);
+    await updateNegotiation(row.id, row.status === "tratado" ? "novo" : "tratado");
+    setBusyId(null);
+    refresh();
+  };
+
+  if (loading) {
+    return <p className="font-mono text-xs text-muted-foreground">A carregar negociações…</p>;
+  }
+  if (!negotiations) {
+    return (
+      <p className="font-mono text-xs text-muted-foreground">
+        Não foi possível carregar as negociações.
+      </p>
+    );
+  }
+  if (negotiations.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-border bg-surface px-5 py-12 text-center">
+        <p className="font-display text-lg font-semibold">Sem propostas de negociação</p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Quando alguém negociar uma conta ACC, a proposta aparece aqui.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <p className="font-mono text-xs text-muted-foreground">
+        {negotiations.length} proposta{negotiations.length === 1 ? "" : "s"} · copia o número e fala
+        directo no WhatsApp
+      </p>
+
+      {negotiations.map((row) => {
+        const treated = row.status === "tratado";
+        return (
+          <article
+            key={row.id}
+            className="rounded-xl border border-border bg-surface p-4 transition-colors hover:border-primary/40"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="break-words font-display text-base font-semibold">
+                  {row.account_name}
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                  {formatDate(row.created_at)}
+                </p>
+              </div>
+              <span
+                className={cn(
+                  "rounded-md px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest",
+                  treated ? "bg-[#0f9d58]/12 text-[#0f9d58]" : "bg-amber-400/15 text-amber-500",
+                )}
+              >
+                {treated ? "tratado" : "novo"}
+              </span>
+            </div>
+
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <div className="rounded-lg border border-border bg-background p-3">
+                <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  Proposta
+                </p>
+                <p className="mt-1 font-display text-lg font-bold">
+                  {formatMT(Number(row.offer_amount))}
+                </p>
+              </div>
+              <div className="rounded-lg border border-border bg-background p-3">
+                <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  WhatsApp
+                </p>
+                <p className="mt-1 break-all font-mono text-sm">{row.whatsapp}</p>
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void copy(row)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors",
+                  copiedId === row.id
+                    ? "border-[#0f9d58]/50 bg-[#0f9d58]/10 text-[#0f9d58]"
+                    : "border-border text-muted-foreground hover:border-primary/60 hover:text-foreground",
+                )}
+              >
+                <Copy size={12} />
+                {copiedId === row.id ? "Copiado!" : "Copiar número"}
+              </button>
+              <a
+                href={`https://wa.me/${row.whatsapp}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-[#0f9d58]/50 hover:text-[#0f9d58]"
+              >
+                <WhatsAppIcon size={12} /> Abrir WhatsApp
+              </a>
+              <button
+                type="button"
+                onClick={() => void toggle(row)}
+                disabled={busyId === row.id}
+                title={treated ? "Marcar como novo" : "Marcar como tratado"}
+                className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/60 disabled:opacity-60"
+              >
+                {busyId === row.id ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : treated ? (
+                  "Reabrir"
+                ) : (
+                  "Marcar tratado"
+                )}
+              </button>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
 
 function NotesPanel() {
   const { notes: noteRows, loading, refresh } = useAdminData();

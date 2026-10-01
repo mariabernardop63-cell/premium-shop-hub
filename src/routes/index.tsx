@@ -251,7 +251,7 @@ function HomeContent() {
                 Loja AlphaGamer
               </p>
               <h2 className="mt-3 font-display text-3xl font-bold sm:text-4xl">
-                Telemóveis em stock.
+                Compre e comece a jogar agora!
               </h2>
             </div>
             <span className="font-mono text-xs text-muted-foreground">
@@ -259,15 +259,15 @@ function HomeContent() {
             </span>
           </div>
 
-          <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             {phones.slice(0, 4).map((phone) => (
               <Link
                 key={phone.id}
                 to="/loja/$productId"
                 params={{ productId: phone.id }}
-                className="group flex w-[64%] shrink-0 snap-start flex-col overflow-hidden rounded-lg border border-border bg-surface transition-colors hover:border-primary/60 sm:w-auto"
+                className="group flex flex-col overflow-hidden rounded-lg border border-border bg-surface transition-colors hover:border-primary/60"
               >
-                <div className="relative aspect-[4/3] bg-surface-2">
+                <div className="relative aspect-square bg-surface-2">
                   <ProductPhoto
                     src={phoneCardImage(phone)}
                     alt={`${phone.name}, telemóvel à venda`}

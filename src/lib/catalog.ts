@@ -548,6 +548,7 @@ export type Account = {
   description: string;
   highlights: string[];
   gallery: string[];
+  negotiable: boolean;
 };
 
 export const accountCardImage = (account: Account) => account.cardImage || account.image;

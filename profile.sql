@@ -207,3 +207,74 @@ create trigger profiles_touch_updated_at
   for each row execute function public.touch_updated_at();
 
 -- FIM ---------------------------------------------------------
+
+-- Negociações (propostas de valor em contas ACC) + avaliações de produtos
+create table if not exists public.product_reviews (
+  id uuid primary key default gen_random_uuid(),
+  product_id text not null,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  user_name text not null default '',
+  rating smallint not null check (rating between 1 and 5),
+  comment text,
+  created_at timestamptz not null default now(),
+  unique (product_id, user_id)
+);
+
+create index if not exists product_reviews_product_idx
+  on public.product_reviews (product_id, created_at desc);
+
+alter table public.product_reviews enable row level security;
+
+drop policy if exists "reviews_select_all" on public.product_reviews;
+create policy "reviews_select_all" on public.product_reviews for select using (true);
+
+drop policy if exists "reviews_insert_own" on public.product_reviews;
+create policy "reviews_insert_own" on public.product_reviews for insert
+  with check (auth.uid() = user_id);
+
+drop policy if exists "reviews_update_own" on public.product_reviews;
+create policy "reviews_update_own" on public.product_reviews for update
+  using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+create table if not exists public.negotiations (
+  id uuid primary key default gen_random_uuid(),
+  account_id text,
+  account_name text not null,
+  offer_amount numeric(12, 2) not null,
+  whatsapp text not null,
+  user_id uuid,
+  status text not null default 'novo',
+  created_at timestamptz not null default now()
+);
+
+create index if not exists negotiations_created_idx
+  on public.negotiations (created_at desc);
+
+alter table public.negotiations enable row level security;
+
+drop policy if exists "negotiations_select_all" on public.negotiations;
+create policy "negotiations_select_all" on public.negotiations for select using (true);
+
+drop policy if exists "negotiations_insert_all" on public.negotiations;
+create policy "negotiations_insert_all" on public.negotiations for insert with check (true);
+
+drop policy if exists "negotiations_update_all" on public.negotiations;
+create policy "negotiations_update_all" on public.negotiations for update
+  using (true) with check (true);
+
+drop policy if exists "negotiations_delete_all" on public.negotiations;
+create policy "negotiations_delete_all" on public.negotiations for delete using (true);
+
+do $$
+begin
+  begin
+    alter publication supabase_realtime add table public.negotiations;
+  exception
+    when duplicate_object then null;
+    when undefined_object then null;
+  end;
+end $$;
+
+-- Contas sem negociação: o detalhe mostra aviso de compra directa e esconde o
+-- botão "Negociar".
+alter table public.accounts add column if not exists negotiable boolean not null default true;

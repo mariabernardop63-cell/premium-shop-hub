@@ -2,6 +2,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ArrowLeft, Bot, CheckCheck, Paperclip, Send, ShieldCheck, Smile, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { SellAccountModal } from "@/components/sell-account";
 import { askSupportAI } from "@/lib/ai";
 import { makeReference, methodLabel } from "@/lib/checkout";
 import { games, packageGameName, packages } from "@/lib/catalog";
@@ -174,6 +175,7 @@ export function SupportChat({
   const [draft, setDraft] = useState("");
   const [typingCount, setTypingCount] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [sellOpen, setSellOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -548,7 +550,13 @@ export function SupportChat({
                   <button
                     key={reply}
                     type="button"
-                    onClick={() => void send(reply)}
+                    onClick={() => {
+                      if (reply === "Vender a minha conta") {
+                        setSellOpen(true);
+                        return;
+                      }
+                      void send(reply);
+                    }}
                     className="shrink-0 rounded-full border border-primary/35 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20"
                   >
                     {reply}
@@ -603,6 +611,7 @@ export function SupportChat({
           )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
+      {sellOpen && <SellAccountModal onClose={() => setSellOpen(false)} />}
     </DialogPrimitive.Root>
   );
 }

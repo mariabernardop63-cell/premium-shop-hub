@@ -125,7 +125,9 @@ export function FeaturedAccounts() {
                 </span>
               </div>
               <div className="p-5">
-                <h3 className="font-display text-xl font-semibold">{account.name}</h3>
+                <h3 className="break-words font-display text-xl font-semibold leading-snug line-clamp-2">
+                  {account.name}
+                </h3>
                 <p className="font-mono text-xs text-muted-foreground">{account.summary}</p>
                 <div className="mt-5 flex items-end justify-between gap-3">
                   <p className="font-display text-2xl font-bold">{account.price}</p>

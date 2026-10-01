@@ -249,7 +249,9 @@ function AccountRow({
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-lg font-semibold">{account.name}</h2>
+            <h2 className="min-w-0 break-words font-display text-lg font-semibold leading-snug line-clamp-2">
+              {account.name}
+            </h2>
             <span
               className={
                 sold
@@ -267,7 +269,7 @@ function AccountRow({
             <span>Nível {account.level}</span>
             <span>Criada {account.created}</span>
             <span>{account.region}</span>
-            <span>{account.prime}</span>
+            <span>Prime {account.prime}</span>
           </div>
         </div>
 
