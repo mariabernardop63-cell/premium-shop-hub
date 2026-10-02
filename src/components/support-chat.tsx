@@ -1,7 +1,8 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ArrowLeft, Bot, CheckCheck, Paperclip, Send, ShieldCheck, Smile, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { ChatAdCard } from "@/components/chat-ad-card";
 import { SellAccountModal } from "@/components/sell-account";
 import { askSupportAI } from "@/lib/ai";
 import { makeReference, methodLabel } from "@/lib/checkout";
@@ -375,6 +376,28 @@ export function SupportChat({
 
   const showList = messages !== null && !showSetup;
 
+  // Anúncios como no grupo: o primeiro logo a seguir à saudação e depois a
+  // cada 5, 7 ou 10 mensagens, alternando as ofertas de CHAT_ADS.
+  const feed = useMemo(() => {
+    if (!showList || messages === null) return null;
+    type FeedItem = { kind: "msg"; message: SupportMessageRow } | { kind: "ad"; ad: number };
+    const items: FeedItem[] = [];
+    const gaps = [5, 7, 10];
+    let since = 0;
+    let ads = 0;
+    messages.forEach((message) => {
+      items.push({ kind: "msg", message });
+      since += 1;
+      const gap = ads === 0 ? 1 : (gaps[(ads - 1) % gaps.length] ?? Number.POSITIVE_INFINITY);
+      if (since >= gap) {
+        items.push({ kind: "ad", ad: ads });
+        ads += 1;
+        since = 0;
+      }
+    });
+    return items;
+  }, [messages, showList]);
+
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
@@ -457,10 +480,9 @@ export function SupportChat({
 
               {showSetup && (
                 <div className="mx-auto max-w-[34ch] rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3.5 text-center">
-                  <p className="text-sm font-medium">Chat por configurar</p>
+                  <p className="text-sm font-medium">Chat indisponível de momento</p>
                   <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    Corre o <span className="font-mono">schema.sql</span> no SQL Editor do Supabase
-                    para a conversa passar a ficar guardada e visível na equipa.
+                    Não foi possível guardar a conversa. Tenta novamente dentro de instantes.
                   </p>
                   <button
                     type="button"
@@ -473,7 +495,18 @@ export function SupportChat({
               )}
 
               {showList &&
-                messages.map((message) => {
+                feed?.map((item) => {
+                  if (item.kind === "ad") {
+                    return (
+                      <ChatAdCard
+                        key={`ad-${item.ad}`}
+                        index={item.ad}
+                        onSell={() => setSellOpen(true)}
+                        onClose={() => onOpenChange(false)}
+                      />
+                    );
+                  }
+                  const message = item.message;
                   const mine = message.sender === "user";
                   const badge = SENDER_LABEL[message.sender];
                   return (
