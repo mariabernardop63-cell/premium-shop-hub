@@ -198,6 +198,8 @@ export function Checkout({
   const [zoneId, setZoneId] = useState("");
   const [proofText, setProofText] = useState("");
   const [proofFile, setProofFile] = useState<File | null>(null);
+  // Mostra os avisos de prova obrigatória só depois da 1ª tentativa de concluir.
+  const [proofAttempted, setProofAttempted] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [reference, setReference] = useState("");
   const [placedAt, setPlacedAt] = useState("");
@@ -221,6 +223,7 @@ export function Checkout({
     setZoneId("");
     setProofText("");
     setProofFile(null);
+    setProofAttempted(false);
     setSaveError(null);
     setReference("");
     setPlacedAt("");
@@ -259,6 +262,11 @@ export function Checkout({
       (!needsBairro || otherBairro.trim().length > 0));
   const formOk = phoneOk && gameIdOk && zoneOk && locationOk && method !== "" && nameOk && emailOk;
 
+  // Confirmação do pagamento: a mensagem E o print são obrigatórios para concluir.
+  const proofTextOk = proofText.trim().length >= 4;
+  const proofFileOk = proofFile !== null;
+  const proofOk = proofTextOk && proofFileOk;
+
   const close = (next: boolean) => {
     window.clearTimeout(timer.current);
     onOpenChange(next);
@@ -271,6 +279,10 @@ export function Checkout({
   };
 
   const finish = () => {
+    if (!proofOk) {
+      setProofAttempted(true);
+      return;
+    }
     setStep("sending");
     timer.current = window.setTimeout(() => {
       void placeOrder();
@@ -881,7 +893,7 @@ export function Checkout({
                       {[
                         `Abre o ${methodLabel(method as PayMethod)} no teu telemóvel.`,
                         `Transfere exactamente ${formatMT(total)} para ${pay.number}.`,
-                        `Cola aqui a mensagem de confirmação ou envia o print da transferência.`,
+                        `Cola a mensagem de confirmação e envia o print da transferência — os dois são obrigatórios.`,
                       ].map((text, index) => (
                         <div key={text} className="flex items-start gap-2.5">
                           <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary/12 font-mono text-[11px] font-bold text-primary">
@@ -922,8 +934,21 @@ export function Checkout({
                         rows={3}
                         maxLength={300}
                         placeholder={"Ex.: Enviaste 1.470 MT para YINA JOAO. Ref: 8849201."}
-                        className="w-full resize-none rounded-md border border-input bg-surface px-3 py-2.5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                        className={cn(
+                          "w-full resize-none rounded-md border border-input bg-surface px-3 py-2.5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25",
+                          proofAttempted &&
+                            !proofTextOk &&
+                            "border-destructive/70 focus:border-destructive focus:ring-destructive/25",
+                        )}
                       />
+                      {proofAttempted && !proofTextOk && (
+                        <p
+                          role="alert"
+                          className="text-xs font-medium leading-snug text-destructive"
+                        >
+                          Escreve a mensagem de confirmação do pagamento.
+                        </p>
+                      )}
                     </Labeled>
 
                     <label
@@ -931,6 +956,7 @@ export function Checkout({
                       className={cn(
                         "flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-border bg-background px-3 py-3 transition-colors hover:border-primary/60",
                         proofFile && "border-solid border-primary/50 bg-primary/5",
+                        proofAttempted && !proofFileOk && "border-destructive/60",
                       )}
                     >
                       <span className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-2 text-muted-foreground">
@@ -954,6 +980,11 @@ export function Checkout({
                         onChange={(event) => setProofFile(event.target.files?.[0] ?? null)}
                       />
                     </label>
+                    {proofAttempted && !proofFileOk && (
+                      <p role="alert" className="text-xs font-medium leading-snug text-destructive">
+                        Envia o screenshot do comprovativo.
+                      </p>
+                    )}
                   </div>
                 </section>
               </div>

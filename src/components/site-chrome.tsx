@@ -325,15 +325,17 @@ export function SiteChrome({ children }: { children: ReactNode }) {
                 })}
               </nav>
               <div className="ml-auto flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={openGroupChat}
-                  aria-label="Abrir o grupo no WhatsApp"
-                  title="Grupo AlphaGamer"
+                {/* WhatsApp directo do suporte (83 503 0915) — igual ao do rodapé. */}
+                <a
+                  href={footerWhats}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Falar no WhatsApp"
+                  title="WhatsApp AlphaGamer"
                   className="grid size-9 place-items-center rounded-md bg-[#25D366]/12 text-[#128C7E] transition-colors hover:bg-[#25D366]/22 hover:text-[#075E54]"
                 >
                   <WhatsAppIcon size={19} />
-                </button>
+                </a>
                 {user ? (
                   <>
                     <AvatarButton
