@@ -39,14 +39,6 @@ type AuthContextValue = {
   loading: boolean;
   signUp: (input: { name: string; email: string; password: string }) => Promise<AuthResult>;
   signIn: (input: { email: string; password: string }) => Promise<AuthResult>;
-  verifyOtp: (input: {
-    email: string;
-    token: string;
-    type: "signup" | "recovery";
-  }) => Promise<AuthResult>;
-  resendOtp: (input: { email: string; type: "signup" | "recovery" }) => Promise<AuthResult>;
-  sendRecovery: (email: string) => Promise<AuthResult>;
-  setPassword: (password: string) => Promise<AuthResult>;
   updateProfile: (patch: {
     full_name?: string;
     phone?: string;
@@ -231,40 +223,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           });
           if (error) return { ok: false, error: authErrorMessage(error) };
           await loadAccount(data.user);
-          return { ok: true };
-        }),
-      verifyOtp: ({ email, token, type }) =>
-        guard(async () => {
-          const { data, error } = await supabase.auth.verifyOtp({
-            email: email.trim(),
-            token: token.trim(),
-            type,
-          });
-          if (!error && data.session) {
-            await loadAccount(data.user ?? null);
-            return { ok: true };
-          }
-          return { ok: false, error: authErrorMessage(error) };
-        }),
-      resendOtp: ({ email, type }) =>
-        guard(async () => {
-          const { error } =
-            type === "signup"
-              ? await supabase.auth.resend({ type: "signup", email: email.trim() })
-              : await supabase.auth.resetPasswordForEmail(email.trim());
-          if (error) return { ok: false, error: authErrorMessage(error) };
-          return { ok: true };
-        }),
-      sendRecovery: (email) =>
-        guard(async () => {
-          const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
-          if (error) return { ok: false, error: authErrorMessage(error) };
-          return { ok: true };
-        }),
-      setPassword: (password) =>
-        guard(async () => {
-          const { error } = await supabase.auth.updateUser({ password });
-          if (error) return { ok: false, error: authErrorMessage(error) };
           return { ok: true };
         }),
       async updateProfile(patch) {

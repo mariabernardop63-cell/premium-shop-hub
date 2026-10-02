@@ -24,7 +24,6 @@ import { usePageTransition } from "@/hooks/use-page-transition";
 import { avatarColorFor } from "@/lib/avatar";
 import type { CheckoutItem } from "@/lib/checkout";
 import { fetchSiteSettings } from "@/lib/db";
-import { supabase } from "@/lib/supabase";
 
 const NAV_ITEMS = [
   { to: "/", label: "Home", icon: Home },
@@ -98,10 +97,6 @@ export function SiteChrome({ children }: { children: ReactNode }) {
   const [authMode, setAuthMode] = useState<AuthMode>("signin");
   const [profileOpen, setProfileOpen] = useState(false);
   const [buyBar, setBuyBar] = useState(false);
-  // O ecrã de OTP "segura" o diálogo aberto: a sessão pode chegar (link do
-  // email ou conta já confirmada) sem que o diálogo se feche sozinho, para o
-  // utilizador poder introduzir o código.
-  const [authHold, setAuthHold] = useState(false);
   const pendingAction = useRef<(() => void) | null>(null);
   const headerRef = useRef<HTMLElement>(null);
   const location = useLocation();
@@ -229,26 +224,12 @@ export function SiteChrome({ children }: { children: ReactNode }) {
     });
 
   useEffect(() => {
-    if (!user || !authOpen || authHold) return;
+    if (!user || !authOpen) return;
     setAuthOpen(false);
     const action = pendingAction.current;
     pendingAction.current = null;
     if (action) action();
-  }, [user, authOpen, authHold]);
-
-  // O utilizador clicou no link de recuperação do email (template padrão do
-  // Supabase traz link, não código): abre directamente o ecrã de nova password.
-  useEffect(() => {
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event) => {
-      if (event !== "PASSWORD_RECOVERY") return;
-      pendingAction.current = null;
-      setAuthMode("reset");
-      setAuthOpen(true);
-    });
-    return () => subscription.unsubscribe();
-  }, []);
+  }, [user, authOpen]);
 
   const handleAuthChange = (open: boolean) => {
     setAuthOpen(open);
@@ -577,12 +558,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
             if (!next) setCheckoutItem(null);
           }}
         />
-        <AuthScreen
-          mode={authMode}
-          open={authOpen}
-          onOpenChange={handleAuthChange}
-          onHoldChange={setAuthHold}
-        />
+        <AuthScreen mode={authMode} open={authOpen} onOpenChange={handleAuthChange} />
         <ProfileModal open={profileOpen} onOpenChange={setProfileOpen} />
       </div>
     </ChromeContext.Provider>

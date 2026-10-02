@@ -9,8 +9,6 @@ import {
   Loader2,
   Lock,
   Mail,
-  RefreshCw,
-  ShieldCheck,
   User,
   X,
 } from "lucide-react";
@@ -19,62 +17,26 @@ import { useAuth } from "@/components/auth-provider";
 import type { AuthMode } from "@/components/chrome-context";
 import { cn } from "@/lib/utils";
 
-type View = "signin" | "signup" | "otp" | "forgot" | "reset";
-type Purpose = "signup" | "recovery";
-type Errors = Partial<Record<"name" | "email" | "password" | "confirm" | "terms" | "code", string>>;
+type View = "signin" | "signup" | "forgot";
+type Errors = Partial<Record<"name" | "email" | "password" | "confirm" | "terms", string>>;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-// Reenviar código: 30s de espera entre envios, máximo de 3 emails e depois
-// 30 minutos de pausa. Guardado em localStorage para sobreviver a reloads.
-const RESEND_COOLDOWN_MS = 30_000;
-const RESEND_MAX = 3;
-const RESEND_BLOCK_MS = 30 * 60_000;
-
-type ResendState = { count: number; cooldownUntil: number; blockedUntil: number };
-
-const readResendState = (key: string): ResendState => {
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return { count: 0, cooldownUntil: 0, blockedUntil: 0 };
-    const saved = JSON.parse(raw) as Partial<ResendState>;
-    return {
-      count: Number(saved.count) || 0,
-      cooldownUntil: Number(saved.cooldownUntil) || 0,
-      blockedUntil: Number(saved.blockedUntil) || 0,
-    };
-  } catch {
-    return { count: 0, cooldownUntil: 0, blockedUntil: 0 };
-  }
-};
-
-const writeResendState = (key: string, state: ResendState) => {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(state));
-  } catch {
-    // localStorage indisponível: o limite continua a valer nesta sessão.
-  }
-};
 
 export function AuthScreen({
   open,
   onOpenChange,
   mode = "signin",
-  onHoldChange,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mode?: AuthMode;
-  onHoldChange?: (hold: boolean) => void;
 }) {
   const auth = useAuth();
   const [view, setView] = useState<View>(mode);
-  const [purpose, setPurpose] = useState<Purpose>("signup");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [code, setCode] = useState("");
   const [terms, setTerms] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
@@ -89,16 +51,12 @@ export function AuthScreen({
     phase: "idle",
   });
   const animTimer = useRef<number | undefined>(undefined);
-  // Relógio para a contagem decrescente do reenvio (actualiza 1x/seg no ecrã do código).
-  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     if (!open) return;
     setErrors({});
     setNotice("");
     setDone("");
-    setCode("");
-    setPurpose(mode === "reset" ? "recovery" : "signup");
     setView(mode);
     window.clearTimeout(animTimer.current);
     setAnim({ dir: 1, phase: "idle" });
@@ -106,42 +64,12 @@ export function AuthScreen({
 
   useEffect(() => () => window.clearTimeout(animTimer.current), []);
 
-  useEffect(() => {
-    if (view !== "otp") return;
-    setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [view]);
-
-  // Enquanto o ecrã do código está aberto, o diálogo não pode fechar sozinho
-  // quando a sessão chegar (link do email / conta já confirmada): o utilizador
-  // ainda tem de confirmar com o código.
-  useEffect(() => {
-    onHoldChange?.(open && view === "otp");
-    return () => onHoldChange?.(false);
-  }, [open, view, onHoldChange]);
-
   // O aviso/erro fica no fim do conteúdo: traz-lo à vista para não passar despercebido.
   useEffect(() => {
     if (notice) noticeRef.current?.scrollIntoView({ block: "nearest" });
   }, [notice]);
 
   const close = () => onOpenChange(false);
-
-  const resendKey = `ag_resend:${purpose}:${email.trim().toLowerCase()}`;
-  const resendState = readResendState(resendKey);
-  const resendCooldownLeft = Math.max(0, resendState.cooldownUntil - now);
-  const resendBlockedLeft = Math.max(0, resendState.blockedUntil - now);
-
-  // O email inicial também conta para a espera de 30s entre envios do servidor.
-  const seedResendCooldown = (type: Purpose) => {
-    const key = `ag_resend:${type}:${email.trim().toLowerCase()}`;
-    writeResendState(key, {
-      ...readResendState(key),
-      cooldownUntil: Date.now() + RESEND_COOLDOWN_MS,
-    });
-    setNow(Date.now());
-  };
 
   const switchView = (next: View) => {
     if (next === view) return;
@@ -168,7 +96,6 @@ export function AuthScreen({
       setDone("");
       setPassword("");
       setConfirm("");
-      setCode("");
       close();
     }, 1100);
   };
@@ -221,51 +148,21 @@ export function AuthScreen({
     if (Object.keys(next).length > 0) return;
 
     setLoading(true);
-    // Segura o diálogo: a sessão pode chegar antes do ecrã do código existir.
-    onHoldChange?.(true);
     const result = await auth.signUp({ name, email, password });
     setLoading(false);
     if (!result.ok) {
       showNotice(result.error ?? "Não foi possível criar a conta.");
-      onHoldChange?.(false);
       return;
     }
-    setPurpose("signup");
-    setCode("");
+    if (result.needsCode === true) {
+      // Sem sessão: o Supabase ainda tem "Confirm email" ligado. O ecrã de
+      // código foi removido — o detalhe fica na consola, nunca no ecrã.
+      console.info(
+        "[registo] sem sessão devolvida: 'Confirm email' continua ligado nas definições do Supabase.",
+      );
+    }
     setNotice("");
-    if (result.needsCode === false) {
-      // O Supabase já devolveu sessão no registo (confirmação de email
-      // desligada): não há código a pedir, entra directamente.
-      finish("Conta criada");
-      return;
-    }
-    seedResendCooldown("signup");
-    switchView("otp");
-    showNotice(`Enviamos um código de 6 dígitos para ${email.trim()}.`, "info");
-  };
-
-  const handleVerify = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setErrors({});
-    setNotice("");
-    if (code.trim().length < 6) {
-      setErrors({ code: "O código tem 6 dígitos." });
-      return;
-    }
-    setLoading(true);
-    const result = await auth.verifyOtp({ email, token: code, type: purpose });
-    setLoading(false);
-    if (!result.ok) {
-      showNotice(result.error ?? "Código inválido.");
-      return;
-    }
-    if (purpose === "signup") finish("Conta criada");
-    else {
-      setCode("");
-      setNotice("");
-      switchView("reset");
-      showNotice("Confirma a tua nova password.", "info");
-    }
+    finish("Conta criada");
   };
 
   const handleSendRecovery = async (event: React.FormEvent) => {
@@ -273,72 +170,11 @@ export function AuthScreen({
     setErrors({});
     setNotice("");
     if (!validateEmail()) return;
-    setLoading(true);
-    const result = await auth.sendRecovery(email);
-    setLoading(false);
-    if (!result.ok) {
-      showNotice(result.error ?? "Não foi possível enviar o código.");
-      return;
-    }
-    setPurpose("recovery");
-    setCode("");
-    seedResendCooldown("recovery");
-    switchView("otp");
-    showNotice(`Enviamos um código de recuperação para ${email.trim()}.`, "info");
-  };
-
-  const handleResend = async () => {
-    const current = Date.now();
-    const state = readResendState(resendKey);
-    if (loading || current < state.blockedUntil || current < state.cooldownUntil) return;
-    setNotice("");
-    setLoading(true);
-    const result = await auth.resendOtp({ email, type: purpose });
-    setLoading(false);
-    const sentAt = Date.now();
-    if (!result.ok) {
-      // Mesmo em erro, segura 30s para não martelar o servidor.
-      writeResendState(resendKey, { ...state, cooldownUntil: sentAt + RESEND_COOLDOWN_MS });
-      setNow(sentAt);
-      showNotice(result.error ?? "Não foi possível reenviar o código.");
-      return;
-    }
-    const count = state.count + 1;
-    const next: ResendState = {
-      count,
-      cooldownUntil: sentAt + RESEND_COOLDOWN_MS,
-      blockedUntil: count >= RESEND_MAX ? sentAt + RESEND_BLOCK_MS : 0,
-    };
-    writeResendState(resendKey, next);
-    setNow(sentAt);
+    // A recuperação automática está desactivada: não se envia código nem link.
     showNotice(
-      count >= RESEND_MAX
-        ? `Já enviamos ${RESEND_MAX} códigos. Por segurança, volta a tentar dentro de 30 minutos.`
-        : `Novo código enviado para ${email.trim()}.`,
+      "Não é possível recuperar a conta por email. Se perdeste o acesso à tua conta, fala com o suporte pelo chat da plataforma.",
       "info",
     );
-  };
-
-  const handleResetPassword = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setErrors({});
-    setNotice("");
-    if (password.length < 6) {
-      setErrors({ password: "Mínimo de 6 caracteres." });
-      return;
-    }
-    if (confirm !== password) {
-      setErrors({ confirm: "As passwords não coincidem." });
-      return;
-    }
-    setLoading(true);
-    const result = await auth.setPassword(password);
-    setLoading(false);
-    if (!result.ok) {
-      showNotice(result.error ?? "Não foi possível alterar a password.");
-      return;
-    }
-    finish("Password alterada");
   };
 
   const inputClass = (hasError?: string) =>
@@ -353,22 +189,14 @@ export function AuthScreen({
       ? "Bem-vindo de volta"
       : view === "signup"
         ? "Cria a tua conta"
-        : view === "forgot"
-          ? "Recuperar password"
-          : view === "reset"
-            ? "Nova password"
-            : "Confirma o teu email";
+        : "Recuperar password";
 
   const subtitle =
     view === "signin"
       ? "Entra para continuares as tuas compras."
       : view === "signup"
         ? "Regista-te em menos de um minuto."
-        : view === "forgot"
-          ? "Escreve o email da conta e enviamos-te um código."
-          : view === "reset"
-            ? "Escolhe uma password forte e guarda-a num sítio seguro."
-            : "Introduz o código de 6 dígitos que enviamos para o teu email.";
+        : "Escreve o email da tua conta.";
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -761,7 +589,7 @@ export function AuthScreen({
                       >
                         {loading ? (
                           <>
-                            <Loader2 size={16} className="animate-spin" /> A enviar código…
+                            <Loader2 size={16} className="animate-spin" /> A criar conta…
                           </>
                         ) : (
                           "Criar conta"
@@ -801,18 +629,9 @@ export function AuthScreen({
 
                       <button
                         type="submit"
-                        disabled={loading}
-                        className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-60"
+                        className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
                       >
-                        {loading ? (
-                          <>
-                            <Loader2 size={16} className="animate-spin" /> A enviar…
-                          </>
-                        ) : (
-                          <>
-                            <KeyRound size={16} /> Enviar código
-                          </>
-                        )}
+                        <KeyRound size={16} /> Recuperar conta
                       </button>
 
                       <button
@@ -821,183 +640,6 @@ export function AuthScreen({
                         className="w-full text-center text-sm text-muted-foreground transition-colors hover:text-foreground"
                       >
                         Voltar a entrar
-                      </button>
-                    </form>
-                  )}
-
-                  {view === "otp" && (
-                    <form onSubmit={handleVerify} noValidate className="mt-6 space-y-4">
-                      <div>
-                        <label
-                          htmlFor="auth-code"
-                          className="mb-1.5 block text-xs font-medium text-muted-foreground"
-                        >
-                          Código de verificação
-                        </label>
-                        <div className="relative">
-                          <ShieldCheck
-                            size={16}
-                            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-                          />
-                          <input
-                            id="auth-code"
-                            inputMode="numeric"
-                            autoComplete="one-time-code"
-                            maxLength={6}
-                            value={code}
-                            onChange={(event) =>
-                              setCode(event.target.value.replace(/\D/g, "").slice(0, 6))
-                            }
-                            placeholder="000000"
-                            className={cn(
-                              "h-12 w-full rounded-md border border-input bg-surface pl-10 pr-4 text-center font-mono text-xl tracking-[0.5em] text-foreground outline-none transition-colors placeholder:tracking-[0.35em] placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25",
-                              errors.code &&
-                                "border-destructive/70 focus:border-destructive focus:ring-destructive/25",
-                            )}
-                          />
-                        </div>
-                        {errors.code && (
-                          <p className="mt-1.5 text-xs text-destructive">{errors.code}</p>
-                        )}
-                      </div>
-
-                      <p className="text-xs leading-relaxed text-muted-foreground">
-                        {purpose === "signup" ? (
-                          <>
-                            Não viste o código? O email traz também um{" "}
-                            <span className="font-medium text-foreground">link de confirmação</span>{" "}
-                            — clica nele e a tua conta é confirmada automaticamente.
-                          </>
-                        ) : (
-                          <>
-                            Não viste o código? O email traz também um{" "}
-                            <span className="font-medium text-foreground">link de recuperação</span>{" "}
-                            — clica nele para definires a nova password.
-                          </>
-                        )}
-                      </p>
-
-                      <button
-                        type="submit"
-                        disabled={loading}
-                        className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-60"
-                      >
-                        {loading ? (
-                          <>
-                            <Loader2 size={16} className="animate-spin" /> A verificar…
-                          </>
-                        ) : purpose === "signup" ? (
-                          "Confirmar e criar conta"
-                        ) : (
-                          "Confirmar código"
-                        )}
-                      </button>
-
-                      <div className="flex items-center justify-between text-sm">
-                        <button
-                          type="button"
-                          onClick={() => switchView(purpose === "signup" ? "signup" : "signin")}
-                          className="text-muted-foreground transition-colors hover:text-foreground"
-                        >
-                          Voltar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleResend}
-                          disabled={loading || resendCooldownLeft > 0 || resendBlockedLeft > 0}
-                          className="inline-flex items-center gap-1.5 text-primary transition-colors hover:opacity-80 disabled:opacity-60"
-                        >
-                          <RefreshCw size={13} />
-                          {resendBlockedLeft > 0
-                            ? `Tenta mais tarde (${
-                                resendBlockedLeft > 60_000
-                                  ? `${Math.ceil(resendBlockedLeft / 60_000)} min`
-                                  : `${Math.ceil(resendBlockedLeft / 1000)}s`
-                              })`
-                            : resendCooldownLeft > 0
-                              ? `Reenviar em ${Math.ceil(resendCooldownLeft / 1000)}s`
-                              : "Reenviar código"}
-                        </button>
-                      </div>
-                    </form>
-                  )}
-
-                  {view === "reset" && (
-                    <form onSubmit={handleResetPassword} noValidate className="mt-6 space-y-4">
-                      <div>
-                        <label
-                          htmlFor="auth-password"
-                          className="mb-1.5 block text-xs font-medium text-muted-foreground"
-                        >
-                          Nova password
-                        </label>
-                        <div className="relative">
-                          <Lock
-                            size={16}
-                            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-                          />
-                          <input
-                            id="auth-password"
-                            type={showPassword ? "text" : "password"}
-                            value={password}
-                            onChange={(event) => setPassword(event.target.value.slice(0, 64))}
-                            placeholder="••••••••"
-                            autoComplete="new-password"
-                            className={inputClass(errors.password)}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowPassword((value) => !value)}
-                            aria-label={showPassword ? "Ocultar password" : "Mostrar password"}
-                            className="absolute right-3 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
-                          >
-                            {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
-                        </div>
-                        {errors.password && (
-                          <p className="mt-1.5 text-xs text-destructive">{errors.password}</p>
-                        )}
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="auth-confirm"
-                          className="mb-1.5 block text-xs font-medium text-muted-foreground"
-                        >
-                          Confirmar nova password
-                        </label>
-                        <div className="relative">
-                          <Lock
-                            size={16}
-                            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-                          />
-                          <input
-                            id="auth-confirm"
-                            type={showPassword ? "text" : "password"}
-                            value={confirm}
-                            onChange={(event) => setConfirm(event.target.value.slice(0, 64))}
-                            placeholder="••••••••"
-                            autoComplete="new-password"
-                            className={inputClass(errors.confirm)}
-                          />
-                        </div>
-                        {errors.confirm && (
-                          <p className="mt-1.5 text-xs text-destructive">{errors.confirm}</p>
-                        )}
-                      </div>
-
-                      <button
-                        type="submit"
-                        disabled={loading}
-                        className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-60"
-                      >
-                        {loading ? (
-                          <>
-                            <Loader2 size={16} className="animate-spin" /> A guardar…
-                          </>
-                        ) : (
-                          "Guardar nova password"
-                        )}
                       </button>
                     </form>
                   )}
@@ -1018,18 +660,16 @@ export function AuthScreen({
                     </p>
                   )}
 
-                  {view !== "otp" && view !== "reset" && (
-                    <p className="mt-6 text-center text-sm text-muted-foreground">
-                      {view === "signin" ? "Ainda não tens conta?" : "Já tens conta?"}{" "}
-                      <button
-                        type="button"
-                        onClick={() => switchView(view === "signin" ? "signup" : "signin")}
-                        className="font-semibold text-primary transition-colors hover:opacity-80"
-                      >
-                        {view === "signin" ? "Cria uma" : "Entra"}
-                      </button>
-                    </p>
-                  )}
+                  <p className="mt-6 text-center text-sm text-muted-foreground">
+                    {view === "signin" ? "Ainda não tens conta?" : "Já tens conta?"}{" "}
+                    <button
+                      type="button"
+                      onClick={() => switchView(view === "signin" ? "signup" : "signin")}
+                      className="font-semibold text-primary transition-colors hover:opacity-80"
+                    >
+                      {view === "signin" ? "Cria uma" : "Entra"}
+                    </button>
+                  </p>
                 </div>
               </div>
             </div>
