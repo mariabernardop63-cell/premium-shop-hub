@@ -458,14 +458,14 @@ export function SupportChat({
           <div
             ref={listRef}
             aria-live="polite"
-            className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain bg-[#0b0e13] px-3 py-4 sm:px-4"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#0b0e13] px-3 py-4 sm:px-4"
             style={{
               backgroundImage:
                 "radial-gradient(circle at 1px 1px, rgba(255,255,255,0.035) 1px, transparent 0)",
               backgroundSize: "18px 18px",
             }}
           >
-            <div className="flex min-h-full flex-col justify-end">
+            <div className="flex min-h-full flex-col justify-end gap-2">
               <div className="flex justify-center pb-2">
                 <span className="rounded-md bg-[#18222d] px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-sm">
                   Hoje · {dayLabel}
