@@ -16,13 +16,15 @@ import {
   saveProductReview,
   type ProductReviewRow,
 } from "@/lib/db";
+import { SITE_URL } from "@/lib/seo";
 
 export const Route = createFileRoute("/loja/$productId")({
-  head: () => ({
+  head: ({ params }) => ({
     meta: [
       { title: "Detalhes do produto — AlphaGamer" },
       { name: "description", content: "Consulta a descrição, recursos e especificações." },
     ],
+    links: [{ rel: "canonical", href: `${SITE_URL}/loja/${params.productId}` }],
   }),
   component: ProductDetailsPage,
 });

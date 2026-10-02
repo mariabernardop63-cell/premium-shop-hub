@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { SITE_URL } from "@/lib/seo";
 
 export const Route = createFileRoute("/termos")({
   head: () => ({
@@ -10,6 +11,7 @@ export const Route = createFileRoute("/termos")({
           "Termos de uso da loja AlphaGamer: compras, pagamentos, entregas e responsabilidades.",
       },
     ],
+    links: [{ rel: "canonical", href: `${SITE_URL}/termos` }],
   }),
   component: TermsPage,
 });
@@ -115,6 +117,18 @@ function TermsPage() {
         Estes termos regulam o uso da loja AlphaGamer, incluindo compras, pagamentos, entregas e a
         venda de contas. Lê com atenção — ao continuares, concordas com o que está escrito aqui.
       </p>
+
+      <div className="mt-5 rounded-xl border border-amber-400/40 bg-amber-400/10 p-4 sm:p-5">
+        <p className="font-mono text-[10px] uppercase tracking-widest text-amber-600">
+          Identidade da plataforma — lê primeiro
+        </p>
+        <p className="mt-1.5 text-sm leading-relaxed text-foreground">
+          A AlphaGamer.online é uma startup moçambicana independente, sediada em Maputo. Não tem
+          qualquer ligação, parceria, afiliação ou associação com a empresa portuguesa Alpha Gamer
+          (alpha-gamer.com): são duas marcas distintas, em países e negócios diferentes — não somos
+          a mesma empresa nem representamos essa marca.
+        </p>
+      </div>
 
       <nav
         aria-label="Sumário"

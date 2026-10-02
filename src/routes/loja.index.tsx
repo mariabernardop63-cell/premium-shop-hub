@@ -5,6 +5,7 @@ import { LikeButton } from "@/components/like-button";
 import { ProductPhoto } from "@/components/product-photo";
 import { useCatalog } from "@/components/catalog-provider";
 import { phoneCardImage, searchPhoneList, type PhoneCondition } from "@/lib/catalog";
+import { SITE_URL } from "@/lib/seo";
 
 export const Route = createFileRoute("/loja/")({
   head: () => ({
@@ -15,6 +16,7 @@ export const Route = createFileRoute("/loja/")({
         content: "Telemóveis em stock na AlphaGamer, com entrega para todas as províncias.",
       },
     ],
+    links: [{ rel: "canonical", href: `${SITE_URL}/loja` }],
   }),
   validateSearch: (search: Record<string, unknown>): { cond?: string } =>
     typeof search["cond"] === "string" ? { cond: search["cond"] } : {},

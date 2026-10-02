@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { SITE_URL } from "@/lib/seo";
 
 export const Route = createFileRoute("/privacidade")({
   head: () => ({
@@ -9,6 +10,7 @@ export const Route = createFileRoute("/privacidade")({
         content: "Como a AlphaGamer recolhe, usa e protege os teus dados pessoais em Moçambique.",
       },
     ],
+    links: [{ rel: "canonical", href: `${SITE_URL}/privacidade` }],
   }),
   component: PrivacyPage,
 });
@@ -20,6 +22,7 @@ const SECTIONS: { id: string; title: string; paragraphs: string[]; items?: strin
     paragraphs: [
       "A AlphaGamer respeita a tua privacidade e só recolhe os dados necessários para processar pedidos, entregar produtos e prestar suporte.",
       "Esta política explica que dados recolhemos, para que os usamos e que controlos tens sobre eles, ao abrigo da lei moçambicana de protecção de dados. Não vendemos os teus dados e não os usamos para publicidade de terceiros.",
+      "Quem trata dos teus dados é a AlphaGamer, startup moçambicana sediada em Maputo (alphagamer.online) — uma plataforma independente, sem qualquer ligação, parceria ou afiliação com a marca portuguesa Alpha Gamer (alpha-gamer.com).",
     ],
   },
   {

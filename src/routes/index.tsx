@@ -6,6 +6,7 @@ import { HeroOffers } from "@/components/hero-offers";
 import { LikeButton } from "@/components/like-button";
 import { ProductPhoto } from "@/components/product-photo";
 import { SellAccountButton } from "@/components/sell-account";
+import { FAQ_ITEMS, SITE_URL } from "@/lib/seo";
 import { useChrome } from "@/components/chrome-context";
 import { useCatalog } from "@/components/catalog-provider";
 import { PackageLabel } from "@/components/package-label";
@@ -14,19 +15,25 @@ import { games, packages, phoneCardImage } from "@/lib/catalog";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "AlphaGamer — Recargas, Gift Cards e Contas FF" },
+      { title: "AlphaGamer — Recargas, contas de jogos e telemóveis em Moçambique" },
       {
         name: "description",
-        content: "Compre recargas e gift cards, encontre contas de jogos e produtos na AlphaGamer.",
+        content:
+          "Loja moçambicana de gaming com compra protegida: recargas e gift cards, contas de jogos e telemóveis novos e usados. Paga por M-Pesa ou e-Mola.",
       },
-      { property: "og:title", content: "AlphaGamer — O teu universo gamer" },
+      {
+        property: "og:title",
+        content: "AlphaGamer — Recargas, contas de jogos e telemóveis em Moçambique",
+      },
       {
         property: "og:description",
-        content: "Produtos digitais, compra e venda segura de contas e telemóveis em stock.",
+        content:
+          "Loja moçambicana de gaming com compra protegida: recargas, contas de jogos e telemóveis. Pagamento por M-Pesa e e-Mola.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
+    links: [{ rel: "canonical", href: `${SITE_URL}/` }],
   }),
   component: Storefront,
 });
@@ -321,7 +328,18 @@ function HomeContent() {
 
       <section id="sobre" className="border-t border-border bg-surface">
         <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-          <p className="font-mono text-xs uppercase tracking-widest text-accent">
+          <div className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-4 sm:p-5">
+            <p className="font-mono text-[10px] uppercase tracking-widest text-amber-600">
+              Aviso de identidade — lê primeiro
+            </p>
+            <p className="mt-1.5 text-sm font-semibold leading-relaxed text-foreground sm:text-base">
+              A AlphaGamer.online é uma startup nova e independente de Moçambique. Não temos
+              qualquer ligação, parceria ou afiliação com a marca portuguesa Alpha Gamer
+              (alpha-gamer.com) — são empresas completamente distintas e não pretendemos passar-nos
+              por elas.
+            </p>
+          </div>
+          <p className="mt-8 font-mono text-xs uppercase tracking-widest text-accent">
             Sobre a AlphaGamer
           </p>
           <div className="mt-3 grid gap-6 lg:grid-cols-2">
@@ -347,6 +365,32 @@ function HomeContent() {
               </p>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section id="perguntas" className="border-t border-border">
+        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
+          <p className="font-mono text-xs uppercase tracking-widest text-accent">
+            Perguntas frequentes
+          </p>
+          <h2 className="mt-3 font-display text-3xl font-bold sm:text-4xl">
+            Tudo o que precisas de saber.
+          </h2>
+          <dl className="mt-8 grid gap-4 lg:grid-cols-2">
+            {FAQ_ITEMS.map((item) => (
+              <div
+                key={item.question}
+                className="rounded-xl border border-border bg-background p-5"
+              >
+                <dt className="font-display text-base font-semibold leading-snug">
+                  {item.question}
+                </dt>
+                <dd className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                  {item.answer}
+                </dd>
+              </div>
+            ))}
+          </dl>
         </div>
       </section>
     </>

@@ -13,6 +13,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { flushPendingNavigation } from "@/lib/early-links";
+import { FAQ_ITEMS, SITE_URL } from "@/lib/seo";
 import { AuthProvider } from "@/components/auth-provider";
 import { CatalogProvider } from "@/components/catalog-provider";
 import { LikesProvider } from "@/components/likes-provider";
@@ -187,7 +188,6 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   );
 }
 
-const SITE_URL = "https://alphagamer.online";
 const SITE_TITLE = "AlphaGamer — Loja de jogos, contas, recargas e telemóveis em Moçambique";
 const SITE_DESCRIPTION =
   "AlphaGamer é a loja moçambicana de gaming: contas Free Fire e outros jogos, recargas e gift cards, telemóveis novos e usados. Pagamento por M-Pesa e e-Mola, compra protegida, entrega em todas as províncias de Moçambique e suporte de verdade.";
@@ -216,7 +216,9 @@ const SITE_JSON_LD = {
       "@type": "Organization",
       "@id": `${SITE_URL}/#organizacao`,
       name: "AlphaGamer",
-      alternateName: "Alpha Gamer",
+      alternateName: "AlphaGamer Moçambique",
+      disambiguatingDescription:
+        "Não confundir: a AlphaGamer (alphagamer.online) é uma startup independente de Moçambique, sediada em Maputo, sem qualquer ligação, parceria, afiliação ou associação com a marca portuguesa Alpha Gamer (alpha-gamer.com).",
       url: `${SITE_URL}/`,
       logo: `${SITE_URL}/alphagamer-logo.png`,
       description:
@@ -271,40 +273,14 @@ const SITE_JSON_LD = {
     },
     {
       "@type": "FAQPage",
-      mainEntity: [
-        {
-          "@type": "Question",
-          name: "A AlphaGamer é segura para comprar contas de jogos?",
-          acceptedAnswer: {
-            "@type": "Answer",
-            text: 'Sim. A AlphaGamer nasceu precisamente para resolver os riscos de compra directa entre desconhecidos: cada compra passa pela plataforma com confirmação de pagamento, entrega acompanhada pela equipa e suporte em chat. Nenhuma transacção é feita "à cegas" entre jogadores.',
-          },
+      mainEntity: FAQ_ITEMS.map((item) => ({
+        "@type": "Question",
+        name: item.question,
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: item.answer,
         },
-        {
-          "@type": "Question",
-          name: "Que métodos de pagamento a AlphaGamer aceita?",
-          acceptedAnswer: {
-            "@type": "Answer",
-            text: "M-Pesa, e-Mola e transferência bancária, em meticais. O pedido só é dado como pago depois de a equipa confirmar o comprovativo, e as recargas digitais são enviadas directamente para o teu número.",
-          },
-        },
-        {
-          "@type": "Question",
-          name: "A AlphaGamer entrega em todas as províncias de Moçambique?",
-          acceptedAnswer: {
-            "@type": "Answer",
-            text: "Sim. Os telemóveis e artigos físicos são entregues em todas as províncias e distritos, com acompanhamento do pedido pelo chat até à entrega.",
-          },
-        },
-        {
-          "@type": "Question",
-          name: "Como vendo a minha conta de jogo na AlphaGamer?",
-          acceptedAnswer: {
-            "@type": "Answer",
-            text: 'Cria sessão, usa o botão "Vender conta" (na loja ou no suporte), define o preço e envia. A equipa valida a conta, publica o anúncio e acompanha a venda com o comprador — o pagamento só é libertado quando a transferência estiver concluída.',
-          },
-        },
-      ],
+      })),
     },
   ],
 };
@@ -334,7 +310,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:image", content: `${SITE_URL}/alphagamer-logo.png` },
     ],
     links: [
-      { rel: "canonical", href: `${SITE_URL}/` },
       {
         rel: "stylesheet",
         href: appCss,

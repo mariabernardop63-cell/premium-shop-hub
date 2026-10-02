@@ -13,6 +13,7 @@ import {
   type Account,
   type AccountFilters,
 } from "@/lib/catalog";
+import { SITE_URL } from "@/lib/seo";
 
 export const Route = createFileRoute("/acc/")({
   head: () => ({
@@ -23,6 +24,7 @@ export const Route = createFileRoute("/acc/")({
         content: "Conta de jogos à venda na AlphaGamer, com filtros por nível, ano e região.",
       },
     ],
+    links: [{ rel: "canonical", href: `${SITE_URL}/acc` }],
   }),
   component: AccountsPage,
 });

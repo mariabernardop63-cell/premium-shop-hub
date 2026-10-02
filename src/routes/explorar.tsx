@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useChrome } from "@/components/chrome-context";
 import { PackageLabel } from "@/components/package-label";
 import { games, packagesByPage } from "@/lib/catalog";
+import { SITE_URL } from "@/lib/seo";
 
 export const Route = createFileRoute("/explorar")({
   head: () => ({
@@ -14,6 +15,7 @@ export const Route = createFileRoute("/explorar")({
         content: "Explora recargas, gift cards e pacotes de todos os jogos na AlphaGamer.",
       },
     ],
+    links: [{ rel: "canonical", href: `${SITE_URL}/explorar` }],
   }),
   validateSearch: (search: Record<string, unknown>): { game?: string } =>
     typeof search["game"] === "string" ? { game: search["game"] } : {},

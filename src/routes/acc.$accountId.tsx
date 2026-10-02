@@ -9,14 +9,16 @@ import { LikeButton } from "@/components/like-button";
 import { useChrome } from "@/components/chrome-context";
 import { useCatalog } from "@/components/catalog-provider";
 import { createNegotiation } from "@/lib/db";
+import { SITE_URL } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/acc/$accountId")({
-  head: () => ({
+  head: ({ params }) => ({
     meta: [
       { title: "Detalhes da conta — AlphaGamer" },
       { name: "description", content: "Consulta o nível, a data de criação e as fotos da conta." },
     ],
+    links: [{ rel: "canonical", href: `${SITE_URL}/acc/${params.accountId}` }],
   }),
   component: AccountDetailsPage,
 });
