@@ -733,11 +733,12 @@ from seed on conflict (id) do nothing;
 -- Campanha de convites (ronda 10)
 -- ----------------------------------------------------------------------------
 -- O perfil mostra um link /?ref=CODIGO por utilizador. Quem se registar por
--- esse link cria uma linha em referrals; quando o convidado cria um pedido de
--- recarga (kind = 'recarga') o convite fica qualificado. Aos 10 convidados
--- qualificados o gatilho concede o prémio de 100 diamantes: marca
--- profiles.campaign_rewarded_at e cria o pedido "🏆 Prémio" que a equipa
--- entrega pelo painel Compras.
+-- esse link cria uma linha em referrals. O convite só FICA QUALIFICADO quando
+-- a administração marca a recarga do convidado como paga (pendente e recusado
+-- não contam). Ao chegar a 10 qualificados, o utilizador submete o pedido de
+-- prémio pelo perfil (ID do jogo + WhatsApp), que aparece no painel Compras
+-- com a etiqueta de campanha. Quando a equipa marca esse pedido como pago, o
+-- progresso do convidador reinicia e ele pode começar um novo ciclo.
 -- ============================================================================
 
 alter table public.profiles add column if not exists invite_code text;
@@ -791,7 +792,9 @@ begin
 end;
 $$;
 
--- Recarga do convidado qualifica o convite; aos 10, prémio automático.
+-- Qualificação do convite: só quando a recarga é MARCADA COMO PAGA pela
+-- administração (pendente e recusado não contam). Quando o pedido de prémio da
+-- campanha é pago, o progresso do convidador reinicia para novo ciclo.
 create or replace function public.touch_referral_on_recharge()
 returns trigger
 language plpgsql
@@ -799,50 +802,61 @@ security definer
 set search_path = public
 as $$
 declare
-  v_inviter uuid;
-  v_count integer;
+  v_paid boolean;
 begin
+  v_paid := new.status in ('pago', 'enviado', 'concluido', 'verificado');
+
+  -- Pedido de prémio da campanha pago → limpa o progresso para um novo ciclo.
+  if new.kind = 'premio'
+     and new.payment_method = 'campanha'
+     and v_paid
+     and new.user_id is not null then
+    if tg_op = 'UPDATE' and old.status is not distinct from new.status then
+      return new; -- sem mudança de estado não há nada a reiniciar
+    end if;
+    update public.profiles
+       set campaign_rewarded_at = null
+     where id = new.user_id;
+    update public.referrals
+       set qualified_at = null
+     where inviter_id = new.user_id;
+    return new;
+  end if;
+
   if new.kind is distinct from 'recarga' or new.user_id is null then
     return new;
   end if;
 
-  update public.referrals
-     set qualified_at = coalesce(qualified_at, now())
-   where invitee_id = new.user_id
-     and qualified_at is null
-  returning inviter_id into v_inviter;
-
-  if v_inviter is null then
-    return new; -- não é convidado da campanha (ou já estava qualificado)
+  -- Recarga paga → qualifica o convite do convidado (uma única vez).
+  if v_paid then
+    if tg_op = 'INSERT' then
+      update public.referrals
+         set qualified_at = coalesce(qualified_at, now())
+       where invitee_id = new.user_id
+         and qualified_at is null;
+    elsif old.status is distinct from new.status then
+      update public.referrals
+         set qualified_at = coalesce(qualified_at, now())
+       where invitee_id = new.user_id
+         and qualified_at is null;
+    end if;
+    return new;
   end if;
 
-  select count(*) into v_count
-    from public.referrals
-   where inviter_id = v_inviter
-     and qualified_at is not null;
-
-  if v_count >= 10 then
-    update public.profiles
-       set campaign_rewarded_at = coalesce(campaign_rewarded_at, now())
-     where id = v_inviter
-       and campaign_rewarded_at is null;
-    if found then
-      insert into public.orders (
-        user_id, kind, title, ref, amount, status, buyer_name, payment_method
-      ) values (
-        v_inviter,
-        'premio',
-        '🏆 Prémio: 100 diamantes — campanha de convites',
-        'AG-CAMPAIGN-' || substr(replace(v_inviter::text, '-', ''), 1, 8),
-        0,
-        'pendente',
-        coalesce(
-          (select full_name from public.profiles where id = v_inviter),
-          'Cliente AlphaGamer'
-        ),
-        'campanha'
-      );
-    end if;
+  -- Recusa → tira a qualificação, salvo se o convidado tiver outra recarga
+  -- já paga (essa continua a contar).
+  if tg_op = 'UPDATE' and new.status = 'recusado' then
+    update public.referrals r
+       set qualified_at = null
+     where r.invitee_id = new.user_id
+       and r.qualified_at is not null
+       and not exists (
+         select 1
+           from public.orders o
+          where o.user_id = r.invitee_id
+            and o.kind = 'recarga'
+            and o.status in ('pago', 'enviado', 'concluido', 'verificado')
+       );
   end if;
   return new;
 end;
@@ -850,5 +864,18 @@ $$;
 
 drop trigger if exists orders_touch_referral on public.orders;
 create trigger orders_touch_referral
-  after insert on public.orders
+  after insert or update on public.orders
   for each row execute function public.touch_referral_on_recharge();
+
+-- Correcção de dados: só mantêm como qualificadas as recargas já pagas (as
+-- pendentes ou recusadas deixam de contar para o total de 10).
+update public.referrals r
+   set qualified_at = null
+ where r.qualified_at is not null
+   and not exists (
+     select 1
+       from public.orders o
+      where o.user_id = r.invitee_id
+        and o.kind = 'recarga'
+        and o.status in ('pago', 'enviado', 'concluido', 'verificado')
+   );

@@ -1351,6 +1351,11 @@ function OrdersTable({
                 <span className="mt-0.5 inline-block rounded-sm bg-surface-2 px-1.5 py-px font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
                   {KIND_LABEL[order.kind]}
                 </span>
+                {order.kind === "premio" && order.raw.payment_method === "campanha" && (
+                  <span className="mt-1 block w-fit rounded-sm bg-amber-400/15 px-1.5 py-px font-mono text-[10px] uppercase tracking-wide text-amber-600">
+                    🏆 Campanha de convites
+                  </span>
+                )}
               </td>
               {!compact && (
                 <td className="px-4 py-3">
@@ -1570,6 +1575,39 @@ function OrderDetail({ order, onClose }: { order: OrderView; onClose: () => void
               </p>
             )}
           </section>
+
+          {raw.kind === "premio" && raw.payment_method === "campanha" && (
+            <section className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-4">
+              <h3 className="font-display text-sm font-semibold text-amber-600">
+                🏆 Pedido da campanha de convites
+              </h3>
+              <dl className="mt-2 divide-y divide-amber-400/25 border-t border-amber-400/25">
+                <DetailRow label="ID do jogo" value={raw.game_id || "—"} />
+                <DetailRow label="WhatsApp" value={formatPhone(raw.buyer_phone) || "—"} />
+              </dl>
+              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                Ao marcar como pago, o prémio fica entregue e o progresso do convidador reinicia
+                para um novo ciclo de convites.
+              </p>
+              {["pago", "enviado", "concluido", "verificado"].includes(status) ? (
+                <p className="mt-3 text-xs font-medium text-[#0f9d58]">
+                  Prémio pago — o ciclo do convidador reinicia.
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void change("pago")}
+                  disabled={busy}
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-[#0f9d58] px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+                >
+                  {busy && status === "pago" && (
+                    <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                  )}
+                  Marcar como pago
+                </button>
+              )}
+            </section>
+          )}
 
           <section className="rounded-xl border border-border bg-surface p-4">
             <h3 className="font-display text-sm font-semibold">Estado do pedido</h3>

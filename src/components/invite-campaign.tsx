@@ -1,6 +1,7 @@
-import { Check, Copy, Gift, Sparkles } from "lucide-react";
+import { Check, CheckCircle2, Clock, Copy, Gift, Loader2, Send, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { internalError } from "@/lib/errors";
 import { supabase } from "@/lib/supabase";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -14,19 +15,37 @@ const generateCode = (): string => {
 const TARGET = 10;
 const REWARD = "100 diamantes";
 
+/** Estados de encomenda que significam "já pago" (mesma família do painel). */
+const CLAIM_PAID = ["pago", "enviado", "concluido", "verificado"];
+
+type ClaimRow = {
+  id: string;
+  status: string;
+  game_id: string | null;
+  buyer_phone: string | null;
+};
+
 /**
  * Cartão da campanha de convites no perfil: gera (uma vez) o código do
- * utilizador, mostra o link partilhável, o progresso — quantos convidados
- * entraram e quantos já fizeram uma recarga — e o prémio quando está ganho.
- * Os dados vêm de `profiles` + `referrals` (a BD só atribui convites pelas
- * funções security definer, nunca pelo cliente).
+ * utilizador, mostra o link partilhável e o progresso — quantos convidados
+ * entraram e quantos já fizeram uma recarga PAGA pela equipa (pendentes e
+ * recusadas não contam). Ao completar as 10 aparecem o estado "Missão
+ * completa" e o botão de reivindicar: o utilizador submete o ID do jogo e o
+ * WhatsApp, o pedido entra no painel do admin e o estado (pendente ou
+ * concluído) fica visível aqui. Quando o admin marca o pedido como pago, o
+ * progresso reinicia sozinho (gatilho na BD) para um novo ciclo.
  */
 export function InviteCampaignCard({ open }: { open: boolean }) {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const [code, setCode] = useState<string | null>(null);
   const [invited, setInvited] = useState(0);
   const [qualified, setQualified] = useState(0);
-  const [rewardedAt, setRewardedAt] = useState<string | null>(null);
+  const [claim, setClaim] = useState<ClaimRow | null>(null);
+  const [claimForm, setClaimForm] = useState(false);
+  const [gameId, setGameId] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
+  const [sending, setSending] = useState(false);
+  const [claimError, setClaimError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -34,15 +53,14 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
     if (!user) return;
     setLoading(true);
     let codeNow: string | null = null;
-    // Até4 leituras: se faltar código, garda um (se outra sessão ganhar a
+    // Até 4 leituras: se faltar código, guarda um (se outra sessão ganhar a
     // corrida, a leitura seguinte apanha o código que ficou gravado).
     for (let attempt = 0; attempt < 4; attempt += 1) {
       const { data } = await supabase
         .from("profiles")
-        .select("invite_code, campaign_rewarded_at")
+        .select("invite_code")
         .eq("id", user.id)
         .maybeSingle();
-      setRewardedAt(data?.campaign_rewarded_at ?? null);
       codeNow = data?.invite_code ?? null;
       if (codeNow) break;
       await supabase
@@ -53,12 +71,20 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
     }
     setCode(codeNow);
 
-    const { data: refs } = await supabase
-      .from("referrals")
-      .select("qualified_at")
-      .eq("inviter_id", user.id);
+    const [{ data: refs }, { data: claims }] = await Promise.all([
+      supabase.from("referrals").select("qualified_at").eq("inviter_id", user.id),
+      supabase
+        .from("orders")
+        .select("id, status, game_id, buyer_phone")
+        .eq("user_id", user.id)
+        .eq("kind", "premio")
+        .eq("payment_method", "campanha")
+        .order("created_at", { ascending: false })
+        .limit(1),
+    ]);
     setInvited(refs?.length ?? 0);
     setQualified(refs?.filter((row) => row.qualified_at !== null).length ?? 0);
+    setClaim(claims?.[0] ?? null);
     setLoading(false);
   }, [user]);
 
@@ -90,6 +116,60 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
   };
 
   const progress = Math.min(100, Math.round((qualified / TARGET) * 100));
+  const pendingClaim = claim && claim.status === "pendente" ? claim : null;
+  const paidClaim = claim && CLAIM_PAID.includes(claim.status) ? claim : null;
+  const refusedClaim = claim && claim.status === "recusado" ? claim : null;
+  const complete = qualified >= TARGET && !pendingClaim;
+
+  const submitClaim = async () => {
+    if (!user || sending) return;
+    const gid = gameId.trim();
+    const phone = whatsapp.trim();
+    if (gid.length < 3 || phone.replace(/\D/g, "").length < 8) {
+      setClaimError("Preenche o ID do jogo e o número de WhatsApp para a entrega.");
+      return;
+    }
+    setSending(true);
+    setClaimError(null);
+    const { error } = await supabase.from("orders").insert({
+      user_id: user.id,
+      ref: `AG-CAMPAIGN-${user.id.replace(/-/g, "").slice(0, 8)}`,
+      kind: "premio",
+      item_id: "campaign-100d",
+      item_name: `Prémio de campanha: ${REWARD}`,
+      item_subtitle: `ID ${gid} · WhatsApp ${phone}`,
+      title: `🏆 Prémio: ${REWARD} — campanha de convites`,
+      qty: 1,
+      unit_price: 0,
+      freight: 0,
+      amount: 0,
+      status: "pendente",
+      buyer_name: profile?.full_name || "Cliente AlphaGamer",
+      buyer_phone: phone,
+      game_id: gid,
+      payment_method: "campanha",
+    });
+    if (error) {
+      console.error("alpha: falha interna —", error);
+      setClaimError(
+        internalError(
+          error,
+          "Não foi possível enviar o pedido. Tenta novamente dentro de instantes.",
+        ),
+      );
+      setSending(false);
+      return;
+    }
+    await supabase
+      .from("profiles")
+      .update({ campaign_rewarded_at: new Date().toISOString() })
+      .eq("id", user.id);
+    setSending(false);
+    setClaimForm(false);
+    setGameId("");
+    setWhatsapp("");
+    await load();
+  };
 
   return (
     <section
@@ -105,16 +185,20 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
             Convida {TARGET} pessoas e ganha {REWARD}
           </h3>
         </div>
-        {rewardedAt && (
-          <span className="shrink-0 rounded-full bg-[#0f9d58]/12 px-2.5 py-1 font-mono text-[10px] uppercase text-[#0f9d58]">
-            prémio ganho
+        {pendingClaim ? (
+          <span className="shrink-0 rounded-full bg-amber-400/12 px-2.5 py-1 font-mono text-[10px] uppercase text-amber-600">
+            pendente
           </span>
-        )}
+        ) : complete ? (
+          <span className="shrink-0 rounded-full bg-[#0f9d58]/12 px-2.5 py-1 font-mono text-[10px] uppercase text-[#0f9d58]">
+            missão completa
+          </span>
+        ) : null}
       </div>
 
       <div>
         <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>{loading ? "A carregar…" : `${qualified} de ${TARGET} recargas concluídas`}</span>
+          <span>{loading ? "A carregar…" : `${qualified} de ${TARGET} recargas pagas`}</span>
           <span>
             {invited} {invited === 1 ? "pessoa convidada" : "pessoas convidadas"}
           </span>
@@ -166,18 +250,122 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
         </li>
         <li>
           <span className="font-semibold text-foreground">3.</span> As {TARGET} fazem uma recarga e
-          ganhas {REWARD}.
+          ela é aprovada pela equipa — pendentes e recusadas não contam — e ganhas {REWARD}.
         </li>
       </ol>
 
-      {rewardedAt && (
+      {pendingClaim && (
+        <div className="flex items-start gap-2 rounded-lg border border-amber-400/40 bg-amber-400/10 p-3 text-xs leading-relaxed text-amber-600">
+          <Clock size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>
+            <strong>Pedido enviado — pendente.</strong> A equipa recebeu o teu pedido
+            {pendingClaim.game_id ? ` (ID ${pendingClaim.game_id})` : ""} e vai entregar o prémio em
+            breve. Quando for marcado como pago, o progresso reinicia para um novo ciclo.
+          </span>
+        </div>
+      )}
+
+      {paidClaim && (
         <div className="flex items-start gap-2 rounded-lg border border-[#0f9d58]/30 bg-[#0f9d58]/10 p-3 text-xs leading-relaxed text-[#0f9d58]">
           <Sparkles size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span>
-            <strong>Ganhaste {REWARD}!</strong> O prémio ficou registado no Histórico e a equipa vai
-            entregar a recarga em breve.
+            <strong>Prémio entregue — concluído!</strong> O progresso já reiniciou: convida {TARGET}{" "}
+            pessoas de novo e ganha {REWARD} outra vez.
           </span>
         </div>
+      )}
+
+      {refusedClaim && !pendingClaim && (
+        <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs leading-relaxed text-destructive">
+          <Clock size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>
+            <strong>Pedido recusado.</strong> A equipa não pôde entregar este prémio. Se continuares
+            com dúvidas, fala com o suporte — e podes submeter um novo pedido.
+          </span>
+        </div>
+      )}
+
+      {complete && !claimForm && (
+        <div className="flex flex-col items-start gap-3 rounded-lg border border-[#0f9d58]/40 bg-[#0f9d58]/12 p-3.5">
+          <p className="flex items-center gap-2 text-xs font-semibold leading-relaxed text-[#0f9d58]">
+            <CheckCircle2 size={15} className="shrink-0" aria-hidden="true" />
+            Missão completa — {qualified} de {TARGET} recargas pagas!
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setClaimForm(true);
+              setClaimError(null);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-md bg-[#0f9d58] px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+          >
+            <Send size={13} aria-hidden="true" /> Reivindicar prémio
+          </button>
+        </div>
+      )}
+
+      {complete && claimForm && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submitClaim();
+          }}
+          className="space-y-2.5 rounded-lg border border-primary/40 bg-primary/6 p-3.5"
+        >
+          <p className="text-xs font-semibold">Dados para a entrega do prémio</p>
+          <div>
+            <label htmlFor="claim-game-id" className="mb-1 block text-[11px] text-muted-foreground">
+              ID do jogo (Free Fire)
+            </label>
+            <input
+              id="claim-game-id"
+              value={gameId}
+              onChange={(event) => setGameId(event.target.value)}
+              inputMode="numeric"
+              placeholder="Ex.: 1234567890"
+              className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm outline-none focus:border-primary"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="claim-whatsapp"
+              className="mb-1 block text-[11px] text-muted-foreground"
+            >
+              WhatsApp para contacto
+            </label>
+            <input
+              id="claim-whatsapp"
+              type="tel"
+              value={whatsapp}
+              onChange={(event) => setWhatsapp(event.target.value)}
+              placeholder="Ex.: 84 123 4567"
+              className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm outline-none focus:border-primary"
+            />
+          </div>
+          {claimError && <p className="text-[11px] text-destructive">{claimError}</p>}
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={sending}
+              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
+            >
+              {sending ? (
+                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Send size={13} aria-hidden="true" />
+              )}
+              {sending ? "A enviar…" : "Submeter"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setClaimForm(false)}
+              disabled={sending}
+              className="rounded-md border border-border px-3.5 py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-60"
+            >
+              Cancelar
+            </button>
+          </div>
+        </form>
       )}
     </section>
   );

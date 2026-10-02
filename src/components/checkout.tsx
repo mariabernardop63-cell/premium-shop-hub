@@ -786,7 +786,7 @@ export function Checkout({
                           <span className="block truncate text-[11px] text-muted-foreground">
                             {option === "mpesa"
                               ? "Vodacom · transferência imediata"
-                              : "mKesh · transferência imediata"}
+                              : "e-Mola · transferência imediata"}
                           </span>
                         </span>
                         <span
