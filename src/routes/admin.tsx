@@ -90,6 +90,7 @@ import {
   decryptSecret,
   endAdminSession,
   encryptSecret,
+  fetchAdminConfig,
   isEncryptedValue,
   restoreAdminSession,
   verifyAdminIdentity,
@@ -364,6 +365,17 @@ function AdminGate({ onUnlock }: { onUnlock: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [shake, setShake] = useState(0);
+  const [config, setConfig] = useState<Awaited<ReturnType<typeof fetchAdminConfig>>>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void fetchAdminConfig().then((value) => {
+      if (alive) setConfig(value);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const fail = (message: string) => {
     setError(message);
@@ -398,6 +410,8 @@ function AdminGate({ onUnlock }: { onUnlock: () => void }) {
   };
 
   const busyLabel = busy ? (step === 1 ? "A verificar…" : "A validar…") : null;
+
+  const faltaVariavel = config ? !config.emailSet || !config.passwordSet || !config.codeSet : false;
 
   return (
     <div className="relative grid min-h-dvh place-items-center overflow-hidden bg-background px-4">
@@ -569,6 +583,35 @@ function AdminGate({ onUnlock }: { onUnlock: () => void }) {
               nunca em texto claro no código.
             </p>
           </div>
+
+          {config && (
+            <div className="mt-3 rounded-lg border border-border bg-background px-3 py-2.5">
+              <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                Variáveis do servidor
+              </p>
+              <p className="mt-1 font-mono text-[10px] leading-relaxed text-muted-foreground">
+                ADMIN_EMAIL {config.emailSet ? "✓" : "✗"} · ADMIN_PASSWORD{" "}
+                {config.passwordSet ? "✓" : "✗"} · ADMIN_2FA_CODE {config.codeSet ? "✓" : "✗"}
+                {faltaVariavel ? (
+                  <span className="text-destructive">
+                    {" "}
+                    — em falta: cria estas variáveis na Vercel (ambientes Production E Preview) e
+                    faz redeploy.
+                  </span>
+                ) : !config.codeDigitsOk ? (
+                  <span className="text-destructive">
+                    {" "}
+                    — o código de segurança deve conter só dígitos.
+                  </span>
+                ) : (
+                  <span>
+                    {" "}
+                    — todas definidas ✓; se continuares a falhar, confirma os valores na Vercel.
+                  </span>
+                )}
+              </p>
+            </div>
+          )}
         </div>
 
         <p className="mt-4 text-center font-mono text-[11px] text-muted-foreground">

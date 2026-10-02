@@ -26,9 +26,18 @@ const env = (name: string): string => {
   return typeof value === "string" && value.trim() ? value.trim() : "";
 };
 
+/**
+ * Normalização SIMÉTRICA com o lado do cliente: o servidor compara o email
+ * em minúsculas e o código só com dígitos, exactamente como o utilizador
+ * digita — assim o login não quebra se a variável de ambiente tiver
+ * maiúsculas, espaços ou travessões colados (ex.: "Admin@…", "654 321").
+ */
+const envEmail = (): string => env("ADMIN_EMAIL").toLowerCase();
+const envCode = (): string => env("ADMIN_2FA_CODE").replace(/\D/g, "");
+
 /** Resumo do email de admin (ADMIN_EMAIL no servidor ou o valor por omissão). */
 export const expectedEmailDigest = async (): Promise<string> => {
-  const configured = env("ADMIN_EMAIL");
+  const configured = envEmail();
   return configured ? sha256(configured) : EMAIL_DIGEST;
 };
 
@@ -42,7 +51,7 @@ export const expectedPasswordDigest = async (): Promise<string> => {
 
 /** Resumo do código de dois factores (ADMIN_2FA_CODE no servidor). */
 export const expectedCodeDigest = async (): Promise<string> => {
-  const configured = env("ADMIN_2FA_CODE");
+  const configured = envCode();
   return configured ? sha256(CODE_SALT + configured) : CODE_DIGEST;
 };
 
@@ -52,3 +61,27 @@ export const expectedCodeDigest = async (): Promise<string> => {
  */
 export const notesKeyHex = async (): Promise<string> =>
   sha256((await expectedPasswordDigest()) + NOTES_SALT);
+
+/** Estado das variáveis de administração — só booleanos, nunca valores. */
+export type AdminEnvStatus = {
+  emailSet: boolean;
+  passwordSet: boolean;
+  codeSet: boolean;
+  codeDigitsOk: boolean;
+};
+
+/**
+ * Diagnóstico para o ecrã de login: diz quais variáveis chegam ao servidor
+ * (✓/✗) sem expor nenhum valor. Aqui "✓" significa "existe no servidor" —
+ * não que o conteúdo esteja correcto.
+ */
+export const adminEnvStatus = (): AdminEnvStatus => {
+  const code = env("ADMIN_2FA_CODE");
+  const digits = code.replace(/\D/g, "");
+  return {
+    emailSet: Boolean(env("ADMIN_EMAIL")),
+    passwordSet: Boolean(env("ADMIN_PASSWORD")),
+    codeSet: Boolean(code),
+    codeDigitsOk: !code || digits.length >= 4,
+  };
+};

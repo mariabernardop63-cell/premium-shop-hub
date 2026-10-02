@@ -1,4 +1,10 @@
-import { adminLogin, adminValidateSession, adminVerifyCode } from "@/lib/admin-server";
+import {
+  adminConfigStatus,
+  adminLogin,
+  adminValidateSession,
+  adminVerifyCode,
+  type AdminEnvStatus,
+} from "@/lib/admin-server";
 
 /**
  * Lado do cliente da autenticação do painel de administração.
@@ -92,6 +98,15 @@ export function endAdminSession(): void {
     window.sessionStorage.removeItem(SESSION_KEY);
   } catch {
     /* ignora */
+  }
+}
+
+/** Diagnóstico: quais variáveis de administração chegam ao servidor (✓/✗). */
+export async function fetchAdminConfig(): Promise<AdminEnvStatus | null> {
+  try {
+    return await adminConfigStatus();
+  } catch {
+    return null;
   }
 }
 

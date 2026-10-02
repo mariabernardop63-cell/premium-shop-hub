@@ -3,12 +3,16 @@ import {
   CODE_SALT,
   PASSWORD_SALT,
   PBKDF2_ITERATIONS,
+  adminEnvStatus,
   expectedCodeDigest,
   expectedEmailDigest,
   expectedPasswordDigest,
   notesKeyHex,
+  type AdminEnvStatus,
 } from "@/lib/admin-credentials";
 import { pbkdf2Hex, sha256 } from "@/lib/sha256";
+
+export type { AdminEnvStatus };
 
 /**
  * Autenticação do painel de administração — duas etapas obrigatórias,
@@ -106,6 +110,20 @@ const registerFailure = (): LoginResult => {
   return { ok: false, error: "Credenciais incorrectas." };
 };
 
+// Avisa UMA vez por instância se o servidor não tem as variáveis — é a causa
+// número um de "funcionava e agora diz credenciais incorrectas".
+let warnedMissingEnv = false;
+const warnMissingEnv = (status: AdminEnvStatus): void => {
+  if (warnedMissingEnv) return;
+  if (!status.emailSet || !status.passwordSet || !status.codeSet) {
+    warnedMissingEnv = true;
+    console.error(
+      '[admin] variáveis ADMIN_EMAIL/ADMIN_PASSWORD/ADMIN_2FA_CODE ausentes no servidor — a usar as credenciais por omissão do código (que não conheces). Verifica na Vercel se existem nos ambientes Production E Preview, sem marcação "sensitive", e faz redeploy.',
+      status,
+    );
+  }
+};
+
 /** Etapa 1 — email + palavra passe. Em caso de sucesso devolve um desafio. */
 export const adminLogin = createServerFn({ method: "POST" })
   .validator((input: { email?: string; password?: string }) => input)
@@ -114,8 +132,11 @@ export const adminLogin = createServerFn({ method: "POST" })
       if (lockRemaining() > 0) return lockedError();
 
       const email = (data?.email ?? "").trim().toLowerCase();
-      const password = data?.password ?? "";
+      const password = (data?.password ?? "").trim();
       if (!email || !password) return { ok: false, error: "Preenche os dois campos." };
+
+      const status = adminEnvStatus();
+      warnMissingEnv(status);
 
       const [wantedEmail, wantedPassword] = await Promise.all([
         expectedEmailDigest(),
@@ -126,10 +147,19 @@ export const adminLogin = createServerFn({ method: "POST" })
         pbkdf2Hex(password, PASSWORD_SALT, PBKDF2_ITERATIONS),
       ]);
 
-      if (!same(gotEmail, wantedEmail) || !same(gotPassword, wantedPassword)) {
+      const emailOk = same(gotEmail, wantedEmail);
+      const passwordOk = same(gotPassword, wantedPassword);
+      if (!emailOk || !passwordOk) {
+        // Detalhe real só na consola do servidor (nunca no ecrã).
+        console.warn("[admin] etapa 1 rejeitada", {
+          variaveis: status,
+          emailCorresponde: emailOk,
+          passwordCorresponde: passwordOk,
+        });
         return registerFailure();
       }
 
+      console.info("[admin] etapa 1 aceite");
       failedAttempts = 0;
       lockedUntil = 0;
       return { ok: true, challenge: await issue("challenge", CHALLENGE_TTL_MS) };
@@ -152,8 +182,15 @@ export const adminVerifyCode = createServerFn({ method: "POST" })
       if (typed.length < 4) return { ok: false, error: "Introduz o código de segurança." };
 
       const wanted = await expectedCodeDigest();
-      if (!same(sha256(CODE_SALT + typed), wanted)) return registerFailure();
+      if (!same(sha256(CODE_SALT + typed), wanted)) {
+        console.warn("[admin] etapa 2 rejeitada", {
+          variaveis: adminEnvStatus(),
+          codeCorresponde: false,
+        });
+        return registerFailure();
+      }
 
+      console.info("[admin] etapa 2 aceite");
       failedAttempts = 0;
       lockedUntil = 0;
       return {
@@ -179,3 +216,12 @@ export const adminValidateSession = createServerFn({ method: "POST" })
       return { ok: false, error: "Não foi possível validar a sessão." };
     }
   });
+
+/**
+ * Diagnóstico público (só booleanos) — o ecrã de login mostra quais
+ * variáveis ADMIN_* chegam ao servidor, para não haver dúvidas entre
+ * "valor errado" e "variável em falta na Vercel".
+ */
+export const adminConfigStatus = createServerFn({ method: "GET" }).handler(
+  async (): Promise<AdminEnvStatus> => adminEnvStatus(),
+);
