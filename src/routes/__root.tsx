@@ -31,9 +31,38 @@ const BOOT_SCRIPT = `
   var fallbackTimer = 0;
   var bootAt = Date.now();
 
-  function showSkeleton() {
+  function normalizePath(p) {
+    return (p || "/").replace(/\\/+$/, "") || "/";
+  }
+  function bootViewFor(p) {
+    var path = normalizePath(p);
+    if (path === "/loja") return "loja";
+    if (path.indexOf("/conta") === 0) return "conta";
+    if (
+      path.indexOf("/entrar") === 0 ||
+      path.indexOf("/criar-conta") === 0 ||
+      path.indexOf("/recuperar-palavra-passe") === 0
+    ) {
+      return "auth";
+    }
+    if (path.indexOf("/ganhar") === 0) return "ganhar";
+    if (
+      path.indexOf("/jogos") === 0 ||
+      path.indexOf("/recargas") === 0 ||
+      path.indexOf("/gift-cards") === 0 ||
+      path.indexOf("/plataformas") === 0 ||
+      path.indexOf("/explorar") === 0 ||
+      path.indexOf("/acc") === 0
+    ) {
+      return "catalog";
+    }
+    return "home";
+  }
+  function showSkeleton(targetPath) {
     var host = document.querySelector(".ag-boot-skeleton");
-    if (host) host.setAttribute("data-show", "true");
+    if (!host) return;
+    host.setAttribute("data-boot-view", bootViewFor(targetPath));
+    host.setAttribute("data-show", "true");
   }
   function hideSkeleton() {
     var host = document.querySelector(".ag-boot-skeleton");
@@ -47,20 +76,18 @@ const BOOT_SCRIPT = `
     void bar.offsetWidth;
     bar.style.animation = "ag-progress 0.62s ease-out forwards";
   }
-  // O esqueleto de arranque sai quando a rota de destino chegou mesmo: ou já há
-// o esqueleto React dentro do <main>, ou a barra de endereço mudou para o
-// destino E o conteúdo antigo desapareceu. Um temporizador só como último
-// recurso — nunca revela a tela antiga por baixo.
+  // O esqueleto de arranque só sai quando a rota de destino chegou mesmo.
   var watchTimer = 0;
   function watchTarget(targetPath, before) {
     clearInterval(watchTimer);
+    var normalized = normalizePath(targetPath);
     var started = Date.now();
     watchTimer = setInterval(function () {
       var el = document.querySelector("main");
       var changed = (el ? el.innerText : "") !== before;
       var reactSkeleton = !!document.querySelector(".ag-route-overlay .ag-shimmer");
-      var arrived = location.pathname === targetPath && changed;
-      if (reactSkeleton || arrived || Date.now() - started > 12000) {
+      var arrived = normalizePath(location.pathname) === normalized && changed;
+      if (reactSkeleton || arrived || Date.now() - started > 15000) {
         clearInterval(watchTimer);
         hideSkeleton();
       }
@@ -97,17 +124,15 @@ const BOOT_SCRIPT = `
     pending = url.pathname + url.search + url.hash;
     window.__agPendingNav = pending;
 
-    if (url.pathname !== location.pathname) {
+    if (normalizePath(url.pathname) !== normalizePath(location.pathname)) {
       var mainEl = document.querySelector("main");
       var before = mainEl ? mainEl.innerText : "";
-      showSkeleton();
+      showSkeleton(url.pathname);
       watchTarget(url.pathname, before);
-      // Rede de segurança: se o React não mudar nada (rota falhou), não
-      // deixamos o esqueleto preso por cima para sempre.
       setTimeout(function () {
         clearInterval(watchTimer);
         hideSkeleton();
-      }, 12000);
+      }, 15000);
     }
     clearTimeout(fallbackTimer);
     // Rede lenta / dev server a compilar: a app pode demorar a hidratar. Só
@@ -295,7 +320,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "keywords", content: SITE_KEYWORDS.join(", ") },
       { name: "author", content: "AlphaGamer" },
       { name: "robots", content: "index, follow, max-image-preview:large" },
-      { name: "theme-color", content: "#0b0f14" },
+      { name: "theme-color", content: "#5A67F5" },
       { property: "og:title", content: SITE_TITLE },
       { property: "og:description", content: SITE_DESCRIPTION },
       { property: "og:type", content: "website" },
@@ -319,7 +344,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap",
       },
     ],
   }),
@@ -342,18 +367,106 @@ function RootShell({ children }: { children: ReactNode }) {
       </head>
       <body>
         <div aria-hidden="true" className="ag-boot-bar" suppressHydrationWarning />
-        <div aria-hidden="true" className="ag-boot-skeleton" suppressHydrationWarning>
-          <div className="ag-boot-skeleton-inner">
-            <div className="ag-shimmer h-3 w-28" />
-            <div className="ag-shimmer mt-4 h-9 w-72 max-w-full" />
-            <div className="ag-shimmer mt-6 h-11 w-full" />
-            <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <div className="ag-shimmer h-40" />
-              <div className="ag-shimmer h-40" />
-              <div className="ag-shimmer h-40" />
-              <div className="ag-shimmer h-40" />
-              <div className="ag-shimmer h-40" />
-              <div className="ag-shimmer h-40" />
+        <div
+          aria-hidden="true"
+          className="ag-boot-skeleton"
+          data-boot-view="home"
+          suppressHydrationWarning
+        >
+          <div className="bg-gradient-to-br from-[#6170F8] via-[#5664EE] to-[#4754E0] pb-12 pt-5 md:pt-4">
+            <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10 xl:px-12">
+              <div className="mb-7 hidden items-center justify-between gap-8 border-b border-white/15 pb-4 md:flex">
+                <div className="ag-shimmer-hero h-7 w-32 rounded-lg" />
+                <div className="flex items-center gap-7">
+                  <div className="ag-shimmer-hero h-4 w-12 rounded" />
+                  <div className="ag-shimmer-hero h-4 w-12 rounded" />
+                  <div className="ag-shimmer-hero h-4 w-12 rounded" />
+                  <div className="ag-shimmer-hero h-4 w-20 rounded" />
+                </div>
+                <div className="ag-shimmer-hero h-10 w-28 rounded-xl" />
+              </div>
+              <div className="mb-4 flex items-center justify-between gap-4 md:hidden">
+                <div className="ag-shimmer-hero h-7 w-32 rounded-lg" />
+                <div className="ag-shimmer-hero h-9 w-24 rounded-full" />
+              </div>
+              <div className="ag-shimmer-hero h-8 w-64 max-w-full rounded-lg" />
+              <div className="ag-shimmer-hero mt-2.5 h-4 w-52 max-w-full rounded-md" />
+              <div className="ag-boot-search mt-5 h-12 w-full rounded-2xl bg-white/95 shadow-sm" />
+            </div>
+          </div>
+
+          <div className="-mt-6 rounded-t-[28px] bg-[#F6F7FC] pb-10 pt-6 md:rounded-t-[32px] md:pt-8">
+            <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10 xl:px-12">
+              {/* Home */}
+              <div className="ag-boot-pane space-y-6" data-pane="home">
+                <div className="grid grid-cols-4 gap-2 sm:gap-4">
+                  <div className="h-20 rounded-2xl border border-slate-100 bg-white p-3 shadow-sm">
+                    <div className="ag-shimmer mx-auto size-9 rounded-xl" />
+                    <div className="ag-shimmer mx-auto mt-2.5 h-3 w-12 rounded" />
+                  </div>
+                  <div className="h-20 rounded-2xl border border-slate-100 bg-white p-3 shadow-sm">
+                    <div className="ag-shimmer mx-auto size-9 rounded-xl" />
+                    <div className="ag-shimmer mx-auto mt-2.5 h-3 w-12 rounded" />
+                  </div>
+                  <div className="h-20 rounded-2xl border border-slate-100 bg-white p-3 shadow-sm">
+                    <div className="ag-shimmer mx-auto size-9 rounded-xl" />
+                    <div className="ag-shimmer mx-auto mt-2.5 h-3 w-12 rounded" />
+                  </div>
+                  <div className="h-20 rounded-2xl border border-slate-100 bg-white p-3 shadow-sm">
+                    <div className="ag-shimmer mx-auto size-9 rounded-xl" />
+                    <div className="ag-shimmer mx-auto mt-2.5 h-3 w-12 rounded" />
+                  </div>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  <div className="h-36 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm" />
+                  <div className="h-36 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm" />
+                  <div className="h-36 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm" />
+                  <div className="h-36 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm" />
+                </div>
+              </div>
+
+              {/* Loja Hub */}
+              <div
+                className="ag-boot-pane grid gap-5 sm:grid-cols-2 xl:grid-cols-4"
+                data-pane="loja"
+              >
+                <div className="h-60 rounded-3xl border border-slate-100 bg-white p-6 shadow-sm" />
+                <div className="h-60 rounded-3xl border border-slate-100 bg-white p-6 shadow-sm" />
+                <div className="h-60 rounded-3xl border border-slate-100 bg-white p-6 shadow-sm" />
+                <div className="h-60 rounded-3xl border border-slate-100 bg-white p-6 shadow-sm" />
+              </div>
+
+              {/* Conta */}
+              <div className="ag-boot-pane grid gap-5 lg:grid-cols-[1.2fr_.8fr]" data-pane="conta">
+                <div className="h-48 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm" />
+                <div className="h-48 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm" />
+              </div>
+
+              {/* Auth Split */}
+              <div
+                className="ag-boot-pane grid gap-6 lg:grid-cols-[1fr_500px] xl:gap-8"
+                data-pane="auth"
+              >
+                <div className="hidden h-96 rounded-3xl border border-slate-100 bg-white p-8 shadow-sm lg:block" />
+                <div className="mx-auto h-96 w-full max-w-lg rounded-3xl border border-slate-100 bg-white p-7 shadow-sm lg:max-w-none" />
+              </div>
+
+              {/* Ganhar */}
+              <div className="ag-boot-pane grid gap-6 lg:grid-cols-[1.1fr_.9fr]" data-pane="ganhar">
+                <div className="h-72 rounded-3xl border border-slate-100 bg-white p-6 shadow-sm" />
+                <div className="h-72 rounded-3xl border border-slate-100 bg-white p-6 shadow-sm" />
+              </div>
+
+              {/* Catalog (Jogos, Recargas, Gift Cards, Plataformas) */}
+              <div
+                className="ag-boot-pane grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+                data-pane="catalog"
+              >
+                <div className="h-48 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm" />
+                <div className="h-48 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm" />
+                <div className="h-48 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm" />
+                <div className="h-48 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm" />
+              </div>
             </div>
           </div>
         </div>
@@ -374,7 +487,18 @@ function RootComponent() {
     // primeira visita e o esqueleto fica à espera dessa compilação.) Só corre
     // com o router em descanso — preloading a meio de uma navegação rebenta.
     let warmTimer = 0;
-    const queue = ["/explorar", "/acc", "/loja"];
+    const queue = [
+      "/jogos",
+      "/recargas",
+      "/loja",
+      "/gift-cards",
+      "/plataformas",
+      "/ganhar",
+      "/conta",
+      "/entrar",
+      "/criar-conta",
+      "/recuperar-palavra-passe",
+    ];
     const warmNext = () => {
       if (queue.length === 0) return;
       if (router.state.status !== "idle") {

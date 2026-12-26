@@ -1,5 +1,5 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
   Check,
@@ -15,6 +15,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import type { AuthMode } from "@/components/chrome-context";
+import { GoogleG } from "@/components/google-g";
 import { cn } from "@/lib/utils";
 
 type View = "signin" | "signup" | "forgot";
@@ -32,6 +33,7 @@ export function AuthScreen({
   mode?: AuthMode;
 }) {
   const auth = useAuth();
+  const navigate = useNavigate();
   const [view, setView] = useState<View>(mode);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -54,13 +56,18 @@ export function AuthScreen({
 
   useEffect(() => {
     if (!open) return;
+    if (mode === "signup") {
+      onOpenChange(false);
+      void navigate({ to: "/criar-conta" });
+      return;
+    }
     setErrors({});
     setNotice("");
     setDone("");
     setView(mode);
     window.clearTimeout(animTimer.current);
     setAnim({ dir: 1, phase: "idle" });
-  }, [open, mode]);
+  }, [open, mode, navigate, onOpenChange]);
 
   useEffect(() => () => window.clearTimeout(animTimer.current), []);
 
@@ -72,9 +79,13 @@ export function AuthScreen({
   const close = () => onOpenChange(false);
 
   const switchView = (next: View) => {
+    if (next === "signup") {
+      close();
+      void navigate({ to: "/criar-conta" });
+      return;
+    }
     if (next === view) return;
-    const dir: 1 | -1 =
-      view === "signin" && next === "signup" ? 1 : view === "signup" && next === "signin" ? -1 : 1;
+    const dir: 1 | -1 = next === "forgot" ? 1 : -1;
     setErrors({});
     setNotice("");
     window.clearTimeout(animTimer.current);
@@ -422,11 +433,35 @@ export function AuthScreen({
                       >
                         {loading ? (
                           <>
-                            <Loader2 size={16} className="animate-spin" /> A entrar…
+                            <Loader2 size={16} className="animate-spin" /> A iniciar sessão…
                           </>
                         ) : (
-                          "Entrar"
+                          "Iniciar sessão"
                         )}
+                      </button>
+
+                      <div className="flex items-center gap-3 py-1">
+                        <span className="h-px flex-1 bg-border" />
+                        <span className="text-xs text-muted-foreground">ou</span>
+                        <span className="h-px flex-1 bg-border" />
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={async () => {
+                          setNotice("");
+                          setLoading(true);
+                          const res = await auth.signInWithGoogle("/conta");
+                          if (!res.ok) {
+                            setLoading(false);
+                            showNotice(res.error ?? "Não foi possível entrar com o Google.");
+                          }
+                        }}
+                        className="inline-flex h-11 w-full items-center justify-center gap-2.5 rounded-md border border-border bg-surface text-sm font-semibold text-foreground transition-colors hover:bg-surface-2 disabled:pointer-events-none disabled:opacity-60"
+                      >
+                        <GoogleG className="size-4" />
+                        <span>Continuar com Google</span>
                       </button>
                     </form>
                   )}

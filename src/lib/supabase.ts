@@ -16,7 +16,7 @@ function getSupabase(): SupabaseClient {
       autoRefreshToken: true,
       detectSessionInUrl: true,
       storageKey: "alphagamer-auth",
-      flowType: "otp",
+      flowType: "pkce",
     },
   });
   return sharedClient;
@@ -87,19 +87,21 @@ export function authErrorMessage(error: { message?: string } | null | undefined)
   const message = error?.message ?? "";
   const lower = message.toLowerCase();
   if (!lower) return "Não foi possível concluir a operação. Tenta novamente.";
-  if (lower.includes("invalid login credentials")) return "Email ou password incorrectos.";
+  if (lower.includes("invalid login credentials")) return "E-mail ou palavra-passe incorretos.";
   if (lower.includes("over_email_send_rate_limit") || lower.includes("email rate limit exceeded"))
-    return "Neste momento não conseguimos enviar o email de confirmação. Tenta novamente mais tarde.";
+    return "Neste momento não foi possível enviar o e-mail de verificação. Tente novamente mais tarde.";
   if (lower.includes("user already registered") || lower.includes("already been registered"))
-    return "Já existe uma conta com este email.";
-  if (lower.includes("email not confirmed")) return "Confirma o teu email com o código enviado.";
+    return "Já existe uma conta registada com este endereço de e-mail.";
+  if (lower.includes("email not confirmed"))
+    return "Confirme o seu e-mail com o código de verificação enviado.";
   if (lower.includes("token has expired") || lower.includes("invalid") || lower.includes("otp"))
-    return "Código inválido ou expirado. Pede um novo código.";
+    return "Código de verificação inválido ou expirado. Solicite um novo código.";
   if (lower.includes("rate limit") || lower.includes("too many"))
-    return "Demasiadas tentativas. Aguarda um minuto e tenta novamente.";
-  if (lower.includes("password should be at least")) return "A password precisa de 6 caracteres.";
+    return "Demasiadas tentativas seguidas. Aguarde um minuto e tente novamente.";
+  if (lower.includes("password should be at least"))
+    return "A palavra-passe deve ter pelo menos 6 caracteres.";
   if (lower.includes("unable to validate email") || lower.includes("invalid email"))
-    return "Introduz um email válido.";
+    return "Introduza um endereço de e-mail válido.";
   if (lower.includes("database error") || lower.includes("failed to fetch"))
     return "Falha de ligação. Verifica a tua internet e tenta outra vez.";
   if (lower.includes("error sending confirmation") || lower.includes("unexpected_failure"))

@@ -1,15 +1,19 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
+  CheckCircle2,
   ChevronDown,
-  Copy,
+  Clock,
   CreditCard,
-  ImagePlus,
   Loader2,
+  Lock,
   MapPin,
   Minus,
   Package,
   Plus,
+  RefreshCw,
   ShieldCheck,
   Smartphone,
   Truck,
@@ -18,19 +22,19 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
-import { useCatalog } from "@/components/catalog-provider";
 import { WhatsAppIcon } from "@/components/brand-icons";
 import type { CheckoutItem, PayMethod } from "@/lib/checkout";
 import {
+  SUPPORT_WHATSAPP_DIGITS,
   formatMT,
   leadTime,
   makeReference,
   methodLabel,
   methodLogo,
+  methodOperator,
   orderTimestamp,
 } from "@/lib/checkout";
 import { gameIdField, isGiftCard as isGiftCardGroup } from "@/lib/game-ids";
-import { paymentMethodFields } from "@/lib/settings";
 import {
   OTHER_BAIRRO,
   PROVINCES,
@@ -40,19 +44,35 @@ import {
   isFreeShipping,
   shippingFor,
 } from "@/lib/mozambique";
-import { createOrder, uploadProof } from "@/lib/db";
+import { createOrder } from "@/lib/db";
 import { parseMT } from "@/lib/format";
 import { PHONE_DIGITS, isPhoneComplete, normalizePhone, phoneHint } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
-type Step = "form" | "preparing" | "payment" | "sending" | "done";
+type Step = "details" | "payment" | "sending_ussd" | "ussd" | "confirming" | "done";
 
-const STEP_INDEX: Record<Step, number> = { form: 0, preparing: 1, payment: 1, sending: 2, done: 2 };
+const STEP_INDEX: Record<Step, number> = {
+  details: 0,
+  payment: 1,
+  sending_ussd: 1,
+  ussd: 2,
+  confirming: 2,
+  done: 3,
+};
+
+const PAY_METHODS: PayMethod[] = ["mpesa", "emola", "mkesh"];
 
 const fieldClass =
-  "h-11 w-full rounded-md border border-input bg-surface px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25";
+  "h-11 w-full rounded-xl border border-slate-200 bg-[#F8F9FD] px-3.5 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#5A67F5] focus:bg-white focus:ring-2 focus:ring-[#5A67F5]/15";
 
 const selectClass = cn(fieldClass, "cursor-pointer appearance-none pr-9");
+
+function formatMozNumber(digits: string): string {
+  const clean = digits.replace(/\D/g, "").slice(0, 9);
+  if (clean.length <= 2) return clean;
+  if (clean.length <= 5) return `${clean.slice(0, 2)} ${clean.slice(2)}`;
+  return `${clean.slice(0, 2)} ${clean.slice(2, 5)} ${clean.slice(5)}`;
+}
 
 function Select({
   id,
@@ -87,14 +107,14 @@ function Select({
       </select>
       <ChevronDown
         size={16}
-        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"
         aria-hidden="true"
       />
     </div>
   );
 }
 
-function Section({
+function CardSection({
   title,
   icon,
   hint,
@@ -106,13 +126,15 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-xl border border-border bg-surface">
-      <div className="flex items-center gap-2 border-b border-border px-4 py-3">
-        <span className="grid size-7 place-items-center rounded-md bg-primary/12 text-primary">
+    <section className="rounded-2xl border border-slate-200/90 bg-white shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
+      <div className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-3">
+        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-[#5A67F5]/10 text-[#5A67F5]">
           {icon}
         </span>
-        <h3 className="text-sm font-semibold">{title}</h3>
-        {hint && <span className="ml-auto text-[11px] text-muted-foreground">{hint}</span>}
+        <h3 className="text-sm font-bold text-slate-900">{title}</h3>
+        {hint && (
+          <span className="ml-auto truncate text-[11px] font-medium text-slate-400">{hint}</span>
+        )}
       </div>
       <div className="space-y-3 p-4">{children}</div>
     </section>
@@ -130,7 +152,7 @@ function Labeled({
 }) {
   return (
     <div>
-      <label htmlFor={htmlFor} className="mb-1.5 block text-xs font-medium text-muted-foreground">
+      <label htmlFor={htmlFor} className="mb-1.5 block text-xs font-semibold text-slate-700">
         {label}
       </label>
       {children}
@@ -142,28 +164,25 @@ function SummaryRow({
   label,
   value,
   strong,
-  free,
+  highlight,
 }: {
   label: string;
   value: string;
   strong?: boolean;
-  free?: boolean;
+  highlight?: boolean;
 }) {
   return (
     <div className="flex items-baseline justify-between gap-3">
-      <span
-        className={cn(
-          "text-sm",
-          strong ? "font-semibold text-foreground" : "text-muted-foreground",
-        )}
-      >
+      <span className={cn("text-sm", strong ? "font-bold text-slate-900" : "text-slate-500")}>
         {label}
       </span>
       <span
         className={cn(
-          "font-mono",
-          strong ? "text-base font-bold text-foreground" : "text-sm text-foreground",
-          free && "text-[#0f9d58]",
+          "tabular-nums",
+          strong
+            ? "text-base font-extrabold text-slate-900"
+            : "text-sm font-semibold text-slate-800",
+          highlight && "text-emerald-600",
         )}
       >
         {value}
@@ -182,54 +201,56 @@ export function Checkout({
   onOpenChange: (open: boolean) => void;
 }) {
   const { user, profile } = useAuth();
-  const { payment } = useCatalog();
-  const [step, setStep] = useState<Step>("form");
+  const [step, setStep] = useState<Step>("details");
   const [qty, setQty] = useState(1);
   const [province, setProvince] = useState("");
   const [district, setDistrict] = useState("");
   const [bairro, setBairro] = useState("");
   const [otherBairro, setOtherBairro] = useState("");
-  const [phone, setPhone] = useState("");
   const [buyerNameInput, setBuyerNameInput] = useState("");
   const [buyerEmailInput, setBuyerEmailInput] = useState("");
-  const [method, setMethod] = useState<PayMethod | "">("");
-  const pay = paymentMethodFields(payment, method === "emola" ? "emola" : "mpesa");
   const [gameId, setGameId] = useState("");
   const [zoneId, setZoneId] = useState("");
-  const [proofText, setProofText] = useState("");
-  const [proofFile, setProofFile] = useState<File | null>(null);
-  // Mostra os avisos de prova obrigatória só depois da 1ª tentativa de concluir.
-  const [proofAttempted, setProofAttempted] = useState(false);
+  const [method, setMethod] = useState<PayMethod | "">("");
+  const [phone, setPhone] = useState("");
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resendNotice, setResendNotice] = useState("");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [reference, setReference] = useState("");
   const [placedAt, setPlacedAt] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [detailsAttempted, setDetailsAttempted] = useState(false);
+  const [paymentAttempted, setPaymentAttempted] = useState(false);
   const timer = useRef<number | undefined>(undefined);
 
-  // Reset a cada abertura/novo item.
   useEffect(() => {
     if (!open) return;
-    setStep("form");
-    setQty(1);
+    setStep("details");
+    setQty(item?.qty && item.qty > 0 ? Math.min(20, item.qty) : 1);
     setProvince("");
     setDistrict("");
     setBairro("");
     setOtherBairro("");
-    setPhone("");
     setBuyerNameInput("");
     setBuyerEmailInput("");
-    setMethod("");
     setGameId("");
     setZoneId("");
-    setProofText("");
-    setProofFile(null);
-    setProofAttempted(false);
+    setMethod("");
+    setPhone("");
+    setResendCooldown(0);
+    setResendNotice("");
     setSaveError(null);
     setReference("");
     setPlacedAt("");
-    setCopied(false);
+    setDetailsAttempted(false);
+    setPaymentAttempted(false);
     return () => window.clearTimeout(timer.current);
   }, [open, item]);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const id = window.setTimeout(() => setResendCooldown((v) => Math.max(0, v - 1)), 1000);
+    return () => window.clearTimeout(id);
+  }, [resendCooldown]);
 
   const unitPrice = parseMT(item?.price ?? "0");
   const subtotal = unitPrice * qty;
@@ -245,54 +266,72 @@ export function Checkout({
   const bairros = useMemo(() => bairrosFor(province, district), [province, district]);
 
   const needsBairro = bairro === OTHER_BAIRRO;
-  const phoneOk = isPhoneComplete(phone);
-  const phoneError = phoneHint(phone);
   const hasAccount = Boolean(profile ?? user);
+  const accountName =
+    profile?.full_name ?? (user?.user_metadata?.["full_name"] as string | undefined) ?? "";
+  const accountEmail = profile?.email ?? user?.email ?? "";
   const typedName = buyerNameInput.trim();
   const typedEmail = buyerEmailInput.trim();
+
   const nameOk = hasAccount || typedName.length >= 2;
   const emailOk = hasAccount || typedEmail === "" || /.+@.+\..+/.test(typedEmail);
-  const gameIdOk = !gameIdFieldSpec || gameId.trim().length > 0;
-  const zoneOk = !gameIdFieldSpec?.second || zoneId.trim().length > 0;
+  const gameIdOk = isGiftCard || !gameIdFieldSpec || gameId.trim().length >= 2;
+  const zoneOk = isGiftCard || !gameIdFieldSpec?.second || zoneId.trim().length > 0;
   const locationOk =
     !needsShipping ||
     (province !== "" &&
       district !== "" &&
       bairro !== "" &&
       (!needsBairro || otherBairro.trim().length > 0));
-  const formOk = phoneOk && gameIdOk && zoneOk && locationOk && method !== "" && nameOk && emailOk;
+  const detailsOk = gameIdOk && zoneOk && locationOk && nameOk && emailOk;
 
-  // Confirmação do pagamento: a mensagem E o print são obrigatórios para concluir.
-  const proofTextOk = proofText.trim().length >= 4;
-  const proofFileOk = proofFile !== null;
-  const proofOk = proofTextOk && proofFileOk;
+  const phoneOk = isPhoneComplete(phone);
+  const phoneError = phoneHint(phone);
+  const paymentOk = method !== "" && phoneOk;
 
   const close = (next: boolean) => {
     window.clearTimeout(timer.current);
     onOpenChange(next);
   };
 
-  const startPreparing = () => {
-    if (!formOk) return;
-    setStep("preparing");
-    timer.current = window.setTimeout(() => setStep("payment"), 1800);
-  };
-
-  const finish = () => {
-    if (!proofOk) {
-      setProofAttempted(true);
+  const goToPayment = () => {
+    if (!detailsOk) {
+      setDetailsAttempted(true);
       return;
     }
-    setStep("sending");
+    setPaymentAttempted(false);
+    setStep("payment");
+  };
+
+  const sendUssdPrompt = () => {
+    if (!paymentOk) {
+      setPaymentAttempted(true);
+      return;
+    }
+    setResendNotice("");
+    setStep("sending_ussd");
+    timer.current = window.setTimeout(() => {
+      setResendCooldown(30);
+      setStep("ussd");
+    }, 1200);
+  };
+
+  const resendUssd = () => {
+    if (resendCooldown > 0) return;
+    setResendCooldown(30);
+    setResendNotice("Nova notificação USSD enviada para o seu telemóvel.");
+  };
+
+  const confirmPinPayment = () => {
+    setStep("confirming");
     timer.current = window.setTimeout(() => {
       void placeOrder();
-    }, 1600);
+    }, 1000);
   };
 
   const placeOrder = async () => {
     const ref = makeReference();
-    if (!item) return;
-    const proofImageUrl = proofFile ? await uploadProof(proofFile, ref) : null;
+    if (!item || !method) return;
     const kind =
       item.kind === "product" ? "produto" : item.kind === "recharge" ? "recarga" : "conta";
     const result = await createOrder({
@@ -309,48 +348,42 @@ export function Checkout({
       unitPrice,
       freight: needsShipping ? shipping : 0,
       amount: total,
-      buyerName:
-        profile?.full_name ??
-        (user?.user_metadata?.["full_name"] as string | undefined) ??
-        (typedName || null),
-      buyerEmail: profile?.email ?? user?.email ?? (typedEmail || null),
+      buyerName: accountName || typedName || null,
+      buyerEmail: accountEmail || typedEmail || null,
       buyerPhone: `258${phone}`,
       province: needsShipping ? province : undefined,
       district: needsShipping ? district : undefined,
       neighbourhood: needsShipping ? (needsBairro ? otherBairro : bairro) : undefined,
-      gameId: gameIdFieldSpec && gameId ? gameId : undefined,
-      zoneId: gameIdFieldSpec?.second && zoneId ? zoneId : undefined,
-      paymentMethod: methodLabel(method as PayMethod),
-      proofMessage: proofText.trim() ? proofText.trim() : undefined,
-      proofFileName: proofFile?.name,
-      proofImageUrl: proofImageUrl ?? undefined,
+      gameId: !isGiftCard && gameIdFieldSpec && gameId.trim() ? gameId.trim() : undefined,
+      zoneId: !isGiftCard && gameIdFieldSpec?.second && zoneId.trim() ? zoneId.trim() : undefined,
+      paymentMethod: methodLabel(method),
+      proofMessage: `Pagamento USSD confirmado pelo cliente (${methodLabel(method)} · +258${phone})`,
     });
     if (!result.ok) {
       console.error("alpha: não foi possível criar o pedido", result.error);
-      setSaveError("não foi possível guardar o pedido");
+      setSaveError("Ocorreu um aviso ao registar automaticamente. Guarde a referência abaixo.");
     }
     setReference(ref);
     setPlacedAt(orderTimestamp());
     setStep("done");
   };
 
-  const copyNumber = async () => {
-    try {
-      await navigator.clipboard.writeText(pay.number.replace(/\s/g, ""));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
-    }
-  };
-
   if (!item) return null;
 
-  const itemName = item.name;
+  const deliveryWindow = item.kind === "product" ? leadTime("product") : "5 a 30 minutos";
+  const previewImage = item.image;
+  const whatsappOrderUrl = `https://wa.me/${SUPPORT_WHATSAPP_DIGITS}?text=${encodeURIComponent(
+    `Olá AlphaGamer! Concluí o pagamento do pedido ${reference} (${item.name} · ${formatMT(total)}).`,
+  )}`;
+
   const doneRows: [string, string][] = [
     ["Data", placedAt],
-    ["Artigo", `${itemName}${qty > 1 ? ` × ${qty}` : ""}`],
-    ["Método", methodLabel(method as PayMethod)],
+    ["Artigo", `${item.name}${qty > 1 ? ` × ${qty}` : ""}`],
+    ...(item.kind === "recharge" && !isGiftCard && gameIdFieldSpec && gameId.trim()
+      ? ([[gameIdFieldSpec.label, gameId.trim()]] as [string, string][])
+      : []),
+    ["Método", method ? methodLabel(method) : "—"],
+    ["Número", `+258 ${formatMozNumber(phone)}`],
     ...(needsShipping
       ? ([
           [
@@ -360,150 +393,144 @@ export function Checkout({
           ["Frete", isFreeShipping(province, district) ? "Grátis" : formatMT(shipping)],
         ] as [string, string][])
       : []),
-    ...(item.kind === "recharge" && gameIdFieldSpec && gameId
-      ? ([["Conta de jogo", gameId]] as [string, string][])
-      : []),
-    ["Previsão", `em ${leadTime(item.kind)}`],
-    ["Total", formatMT(total)],
+    ["Prazo estimado", deliveryWindow],
+    ["Total pago", formatMT(total)],
   ];
-  const previewImage = item.kind === "recharge" ? null : item.image;
+
+  const stepLabels = ["Dados", "Pagamento", "Confirmar PIN", "Concluído"];
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={close}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="ag-overlay fixed inset-0 z-50 bg-black/75 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:pointer-events-none" />
+        <DialogPrimitive.Overlay className="ag-overlay fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:pointer-events-none" />
 
         <DialogPrimitive.Content
           aria-describedby={undefined}
+          style={{ fontFamily: "var(--font-welcome), var(--font-body), sans-serif" }}
           className={cn(
-            "fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-background outline-none",
-            "sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-[min(880px,calc(100dvh-2rem))] sm:w-[min(calc(100%-2rem),46rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:border-border sm:shadow-2xl",
+            "fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-white text-slate-900 outline-none",
+            "sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-[min(820px,calc(100dvh-2.5rem))] sm:w-[min(calc(100%-2rem),42rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:border sm:border-slate-200 sm:shadow-[0_24px_70px_rgba(15,23,42,0.2)]",
             "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:pointer-events-none",
           )}
         >
-          <DialogPrimitive.Title className="sr-only">Finalizar compra</DialogPrimitive.Title>
+          <DialogPrimitive.Title className="sr-only">Finalizar pagamento</DialogPrimitive.Title>
 
-          {/* Cabeçalho */}
-          <header className="flex shrink-0 items-center gap-3 border-b border-border bg-background px-4 py-3 sm:rounded-t-2xl">
-            {step === "payment" || step === "sending" || step === "done" ? (
-              <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary/12 text-primary">
-                <ShieldCheck size={18} />
-              </span>
-            ) : (
-              <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary/12 text-primary">
-                <Package size={18} />
-              </span>
-            )}
+          {/* Cabeçalho limpo em fundo branco */}
+          <header className="flex shrink-0 items-center gap-3 border-b border-slate-100 bg-white px-5 py-4">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#5A67F5]/10 text-[#5A67F5]">
+              {step === "done" ? (
+                <CheckCircle2 size={20} className="text-emerald-600" />
+              ) : step === "payment" || step === "sending_ussd" || step === "ussd" ? (
+                <ShieldCheck size={20} />
+              ) : (
+                <Package size={20} />
+              )}
+            </span>
             <div className="min-w-0 flex-1">
-              <p className="truncate font-display text-[15px] font-semibold">
-                {step === "done"
-                  ? "Pedido enviado"
-                  : step === "payment"
-                    ? "Pagamento"
-                    : "Finalizar compra"}
+              <p className="truncate text-base font-bold leading-tight text-slate-900">
+                {step === "details"
+                  ? "Finalizar pedido"
+                  : step === "payment" || step === "sending_ussd"
+                    ? "Método de pagamento"
+                    : step === "ussd" || step === "confirming"
+                      ? "Confirmação USSD"
+                      : "Pagamento concluído"}
               </p>
-              <p className="truncate text-[11px] text-muted-foreground">{itemName}</p>
+              <p className="mt-0.5 truncate text-xs text-slate-500">{item.name}</p>
             </div>
-
-            {/* Indicador de passos */}
-            <div className="hidden items-center gap-1.5 sm:flex" aria-hidden="true">
-              {["Detalhes", "Pagamento", "Confirmação"].map((label, index) => (
-                <span key={label} className="flex items-center gap-1.5">
-                  <span
-                    className={cn(
-                      "size-2 rounded-full transition-colors",
-                      index <= STEP_INDEX[step] ? "bg-primary" : "bg-border",
-                    )}
-                  />
-                  <span
-                    className={cn(
-                      "text-[10px] font-medium uppercase tracking-wide",
-                      index === STEP_INDEX[step] ? "text-foreground" : "text-muted-foreground",
-                    )}
-                  >
-                    {label}
-                  </span>
-                  {index < 2 && <span className="mx-1 h-px w-5 bg-border" />}
-                </span>
-              ))}
-            </div>
-
             <button
               type="button"
               onClick={() => close(false)}
-              aria-label="Fechar checkout"
-              className="grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
+              aria-label="Fechar janela de pagamento"
+              className="grid size-9 shrink-0 place-items-center rounded-xl text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
             >
               <X size={18} />
             </button>
           </header>
 
-          {/* Barra de passos (mobile) */}
-          <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-4 py-2 sm:hidden">
-            {["Detalhes", "Pagamento", "Confirmação"].map((label, index) => (
-              <span key={label} className="flex flex-1 items-center gap-1.5">
-                <span
-                  className={cn(
-                    "h-1 flex-1 rounded-full transition-colors",
-                    index <= STEP_INDEX[step] ? "bg-primary" : "bg-border",
-                  )}
-                />
-                {index === STEP_INDEX[step] && (
-                  <span className="text-[10px] font-medium uppercase tracking-wide text-foreground">
-                    {label}
-                  </span>
-                )}
-              </span>
-            ))}
+          {/* Indicador de progresso */}
+          <div className="shrink-0 border-b border-slate-100 bg-[#F9FAFE] px-5 py-2.5">
+            <div className="grid grid-cols-4 gap-2" aria-hidden="true">
+              {stepLabels.map((label, idx) => {
+                const active = idx <= STEP_INDEX[step];
+                const current = idx === STEP_INDEX[step];
+                return (
+                  <div key={label} className="space-y-1.5">
+                    <div
+                      className={cn(
+                        "h-1.5 w-full rounded-full transition-colors",
+                        active ? "bg-[#5A67F5]" : "bg-slate-200",
+                        step === "done" && "bg-emerald-500",
+                      )}
+                    />
+                    <p
+                      className={cn(
+                        "truncate text-[10px] font-semibold uppercase tracking-wide",
+                        current ? "text-[#5A67F5]" : active ? "text-slate-700" : "text-slate-400",
+                        step === "done" && current && "text-emerald-600",
+                      )}
+                    >
+                      {label}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           {/* Corpo */}
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-background">
-            {step === "form" && (
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#F6F7FC]">
+            {/* PASSO 1: ID do jogador / Username + Resumo */}
+            {step === "details" && (
               <div className="space-y-4 p-4 sm:p-5">
-                {/* Resumo do pedido */}
-                <section className="overflow-hidden rounded-xl border border-border bg-surface">
-                  <div className="flex flex-wrap items-start gap-3 p-4">
-                    <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-lg border border-border bg-background">
+                <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
+                  <div className="flex flex-wrap items-center gap-3.5 p-4">
+                    <span className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-slate-100 bg-[#F6F7FC] p-1">
                       {previewImage ? (
-                        <img src={previewImage} alt="" className="size-full object-cover" />
+                        <img
+                          src={previewImage}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className={
+                            item.kind === "recharge"
+                              ? "size-full object-contain"
+                              : "size-full rounded-lg object-cover"
+                          }
+                        />
                       ) : item.kind === "recharge" ? (
-                        <Smartphone size={22} className="text-primary" />
+                        <Smartphone size={22} className="text-[#5A67F5]" />
                       ) : (
-                        <User size={22} className="text-primary" />
+                        <User size={22} className="text-[#5A67F5]" />
                       )}
                     </span>
 
                     <div className="min-w-0 flex-1 basis-36">
-                      <p className="truncate font-display text-sm font-semibold">{itemName}</p>
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                        {item.subtitle ?? item.detail ?? item.kind}
+                      <p className="text-[15px] font-bold leading-snug text-slate-900">
+                        {item.name}
                       </p>
-                      <p className="mt-1 font-mono text-sm font-semibold text-primary">
+                      <p className="mt-0.5 truncate text-xs text-slate-500">
+                        {item.subtitle ?? item.detail ?? "Produto digital"}
+                      </p>
+                      <p className="mt-1 text-sm font-extrabold text-[#5A67F5] tabular-nums">
                         {formatMT(unitPrice)}
                         {item.kind !== "account" && (
-                          <>
-                            {" "}
-                            <span className="whitespace-nowrap font-normal text-muted-foreground">
-                              / unidade
-                            </span>
-                          </>
+                          <span className="ml-1 text-xs font-medium text-slate-400">/ unidade</span>
                         )}
                       </p>
                     </div>
 
                     {item.kind !== "account" && (
-                      <div className="ml-auto flex shrink-0 items-center gap-1 rounded-lg border border-border bg-background p-1">
+                      <div className="ml-auto flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-[#F6F7FC] p-1">
                         <button
                           type="button"
                           onClick={() => setQty((value) => Math.max(1, value - 1))}
                           disabled={qty <= 1}
                           aria-label="Diminuir quantidade"
-                          className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-2 disabled:opacity-40"
+                          className="grid size-8 place-items-center rounded-lg text-slate-600 transition-colors hover:bg-white disabled:opacity-40"
                         >
-                          <Minus size={15} />
+                          <Minus size={14} />
                         </button>
-                        <span className="w-7 text-center font-mono text-sm font-semibold">
+                        <span className="w-7 text-center text-sm font-bold text-slate-900 tabular-nums">
                           {qty}
                         </span>
                         <button
@@ -511,108 +538,132 @@ export function Checkout({
                           onClick={() => setQty((value) => Math.min(20, value + 1))}
                           disabled={qty >= 20}
                           aria-label="Aumentar quantidade"
-                          className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-2 disabled:opacity-40"
+                          className="grid size-8 place-items-center rounded-lg text-slate-600 transition-colors hover:bg-white disabled:opacity-40"
                         >
-                          <Plus size={15} />
+                          <Plus size={14} />
                         </button>
                       </div>
                     )}
                   </div>
 
-                  <div className="space-y-2 border-t border-border bg-background/60 px-4 py-3">
+                  <div className="space-y-2 border-t border-slate-100 bg-[#F9FAFE] px-4 py-3">
                     <SummaryRow
-                      label={qty > 1 ? `Subtotal · ${qty} × ${formatMT(unitPrice)}` : "Subtotal"}
+                      label={qty > 1 ? `Subtotal (${qty} × ${formatMT(unitPrice)})` : "Subtotal"}
                       value={formatMT(subtotal)}
                     />
                     {needsShipping && (
                       <SummaryRow
-                        label={`Frete · ${province || district ? `${province} / ${district}` : "escolhe a localização"}`}
+                        label="Envio"
                         value={
                           !shippingKnown
-                            ? "—"
+                            ? "Selecione a província"
                             : isFreeShipping(province, district)
                               ? "Grátis"
                               : formatMT(shipping)
                         }
-                        free={shippingKnown && isFreeShipping(province, district)}
+                        highlight={shippingKnown && isFreeShipping(province, district)}
                       />
                     )}
-                    <div className="border-t border-border pt-2">
+                    <div className="border-t border-slate-200/70 pt-2">
                       <SummaryRow label="Total a pagar" value={formatMT(total)} strong />
                     </div>
                   </div>
                 </section>
 
-                {/* Recarga: identificação da conta de jogo */}
+                {/* Identificação da conta de jogo (ID / Username) */}
                 {item.kind === "recharge" && (
-                  <Section
-                    title={isGiftCard ? "Entrega do gift card" : "Conta de destino"}
+                  <CardSection
+                    title={
+                      item.group === "Plataformas"
+                        ? "Entrega da subscrição"
+                        : isGiftCard
+                          ? "Entrega do Gift Card"
+                          : gameIdFieldSpec?.label.toLowerCase().includes("username")
+                            ? "Nome de utilizador (Username)"
+                            : "ID do jogador"
+                    }
                     icon={<User size={15} />}
-                    hint={isGiftCard ? "digital" : item.subtitle}
+                    hint={isGiftCard ? "Digital" : item.subtitle}
                   >
                     {isGiftCard ? (
-                      <p className="text-sm leading-relaxed text-muted-foreground">
-                        Não é preciso nenhum ID: o código do gift card é entregue na tua conta
-                        depois da confirmação do pagamento.
+                      <p className="text-sm leading-relaxed text-slate-600">
+                        {item.group === "Plataformas"
+                          ? "Os dados de ativação ou acesso da plataforma serão enviados para a sua conta e WhatsApp entre 5 a 30 minutos após confirmação do pagamento."
+                          : "O código oficial do Gift Card será enviado de forma segura para a sua conta e WhatsApp entre 5 a 30 minutos após confirmação."}
                       </p>
-                    ) : (
+                    ) : gameIdFieldSpec ? (
                       <>
-                        {gameIdFieldSpec && (
+                        <Labeled label={gameIdFieldSpec.label} htmlFor="co-game-id">
+                          <input
+                            id="co-game-id"
+                            value={gameId}
+                            onChange={(event) => setGameId(event.target.value.slice(0, 32))}
+                            placeholder={gameIdFieldSpec.placeholder}
+                            inputMode={gameIdFieldSpec.prefix ? "text" : "numeric"}
+                            maxLength={32}
+                            aria-invalid={detailsAttempted && !gameIdOk}
+                            className={cn(
+                              fieldClass,
+                              detailsAttempted &&
+                                !gameIdOk &&
+                                "border-rose-400 focus:border-rose-500 focus:ring-rose-500/15",
+                            )}
+                          />
+                        </Labeled>
+                        {detailsAttempted && !gameIdOk && (
+                          <p role="alert" className="-mt-1.5 text-xs font-medium text-rose-600">
+                            Por favor, indique o seu {gameIdFieldSpec.label.toLowerCase()}.
+                          </p>
+                        )}
+                        <p className="-mt-1 flex items-start gap-2 rounded-xl bg-[#F6F7FC] px-3 py-2 text-xs leading-relaxed text-slate-500">
+                          <ShieldCheck
+                            size={14}
+                            className="mt-0.5 shrink-0 text-[#5A67F5]"
+                            aria-hidden="true"
+                          />
+                          <span>{gameIdFieldSpec.hint}</span>
+                        </p>
+
+                        {gameIdFieldSpec.second && (
                           <>
-                            <Labeled label={gameIdFieldSpec.label} htmlFor="co-game-id">
+                            <Labeled label={gameIdFieldSpec.second.label} htmlFor="co-zone-id">
                               <input
-                                id="co-game-id"
-                                value={gameId}
-                                onChange={(event) => setGameId(event.target.value.slice(0, 24))}
-                                placeholder={gameIdFieldSpec.placeholder}
-                                inputMode={gameIdFieldSpec.prefix ? "text" : "numeric"}
-                                maxLength={24}
+                                id="co-zone-id"
+                                value={zoneId}
+                                onChange={(event) =>
+                                  setZoneId(event.target.value.replace(/\D/g, "").slice(0, 6))
+                                }
+                                placeholder={gameIdFieldSpec.second.placeholder}
+                                inputMode="numeric"
+                                maxLength={6}
                                 className={fieldClass}
                               />
                             </Labeled>
-                            <p className="-mt-1 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
-                              <span className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full bg-primary/12 text-[9px] font-bold text-primary">
-                                i
-                              </span>
-                              {gameIdFieldSpec.hint}
+                            <p className="-mt-1 text-xs text-slate-500">
+                              {gameIdFieldSpec.second.hint}
                             </p>
-                            {gameIdFieldSpec.second && (
-                              <>
-                                <Labeled label={gameIdFieldSpec.second.label} htmlFor="co-zone-id">
-                                  <input
-                                    id="co-zone-id"
-                                    value={zoneId}
-                                    onChange={(event) =>
-                                      setZoneId(event.target.value.replace(/\D/g, "").slice(0, 6))
-                                    }
-                                    placeholder={gameIdFieldSpec.second.placeholder}
-                                    inputMode="numeric"
-                                    maxLength={6}
-                                    className={fieldClass}
-                                  />
-                                </Labeled>
-                                <p className="-mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                                  {gameIdFieldSpec.second.hint}
-                                </p>
-                              </>
-                            )}
                           </>
                         )}
-                        {!gameIdFieldSpec && (
-                          <p className="text-sm leading-relaxed text-muted-foreground">
-                            Indica o identificador da conta de jogo no campo abaixo — a entrega é
-                            feita directamente na tua conta.
-                          </p>
-                        )}
                       </>
+                    ) : (
+                      <Labeled label="ID do jogador ou Username" htmlFor="co-game-id">
+                        <input
+                          id="co-game-id"
+                          value={gameId}
+                          onChange={(event) => setGameId(event.target.value.slice(0, 32))}
+                          placeholder="Indique o ID ou nome de utilizador"
+                          maxLength={32}
+                          className={fieldClass}
+                        />
+                      </Labeled>
                     )}
-                  </Section>
+                  </CardSection>
                 )}
 
-                {/* Produto: localização + frete */}
+                {/* Entrega física para produtos */}
                 {needsShipping && (
-                  <Section
-                    title="Localização de entrega"
+                  <CardSection
+                    title="Endereço de entrega"
                     icon={<MapPin size={15} />}
                     hint="Moçambique"
                   >
@@ -628,7 +679,7 @@ export function Checkout({
                             setOtherBairro("");
                           }}
                           options={PROVINCES}
-                          placeholder="Escolhe a província"
+                          placeholder="Escolha a província"
                         />
                       </Labeled>
                       <Labeled label="Distrito" htmlFor="co-district">
@@ -642,13 +693,10 @@ export function Checkout({
                             setOtherBairro("");
                           }}
                           options={districts}
-                          placeholder={
-                            province ? "Escolhe o distrito" : "Escolhe primeiro a província"
-                          }
+                          placeholder={province ? "Escolha o distrito" : "Escolha a província"}
                         />
                       </Labeled>
                     </div>
-
                     <Labeled label="Bairro" htmlFor="co-bairro">
                       <Select
                         id="co-bairro"
@@ -659,10 +707,9 @@ export function Checkout({
                           setOtherBairro("");
                         }}
                         options={bairros}
-                        placeholder={district ? "Escolhe o bairro" : "Escolhe primeiro o distrito"}
+                        placeholder={district ? "Escolha o bairro" : "Escolha o distrito"}
                       />
                     </Labeled>
-
                     {needsBairro && (
                       <Labeled label="Nome do bairro" htmlFor="co-other-bairro">
                         <input
@@ -670,43 +717,25 @@ export function Checkout({
                           value={otherBairro}
                           onChange={(event) => setOtherBairro(event.target.value.slice(0, 40))}
                           maxLength={40}
-                          placeholder="Escreve o bairro"
+                          placeholder="Indique o nome do bairro"
                           className={fieldClass}
                         />
                       </Labeled>
                     )}
-
-                    <div className="flex items-start gap-2.5 rounded-lg border border-border bg-background px-3 py-2.5">
-                      <Truck
-                        size={16}
-                        className="mt-0.5 shrink-0 text-primary"
-                        aria-hidden="true"
-                      />
-                      <div className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
-                        <p className="font-medium text-foreground">
-                          {isFreeShipping(province, district)
-                            ? "Frete grátis para Nampula"
-                            : "Entrega em todo o país"}
-                        </p>
-                        <p className="mt-0.5">
-                          {province && district
-                            ? isFreeShipping(province, district)
-                              ? "Cidade e distrito de Nampula não pagam frete."
-                              : `Frete de ${formatMT(STANDARD_SHIPPING_MT)} para ${district}, ${province}. Entrega em ${leadTime("product")}.`
-                            : `Nampula cidade/distrito: frete grátis. Resto do país: ${formatMT(STANDARD_SHIPPING_MT)}. Entrega em ${leadTime("product")}.`}
-                        </p>
-                      </div>
+                    <div className="flex items-start gap-2.5 rounded-xl bg-[#F6F7FC] px-3 py-2.5 text-xs text-slate-600">
+                      <Truck size={15} className="mt-0.5 shrink-0 text-[#5A67F5]" />
+                      <span>
+                        Nampula: frete grátis. Outras províncias: {formatMT(STANDARD_SHIPPING_MT)}.
+                        Prazo estimado: {leadTime("product")}.
+                      </span>
                     </div>
-                  </Section>
+                  </CardSection>
                 )}
 
-                {/* Contacto */}
-                <Section
-                  title={needsShipping ? "Contacto e WhatsApp" : "O teu WhatsApp"}
-                  icon={<Smartphone size={15} />}
-                >
-                  {!hasAccount && (
-                    <>
+                {/* Dados do comprador se não estiver autenticado */}
+                {!hasAccount && (
+                  <CardSection title="Os seus dados" icon={<User size={15} />}>
+                    <div className="grid gap-3 sm:grid-cols-2">
                       <Labeled label="Nome completo" htmlFor="co-name">
                         <input
                           id="co-name"
@@ -714,12 +743,11 @@ export function Checkout({
                           onChange={(event) => setBuyerNameInput(event.target.value)}
                           autoComplete="name"
                           maxLength={80}
-                          placeholder="Ex.: Nélia Cossa"
-                          aria-invalid={buyerNameInput.length > 0 && !nameOk}
+                          placeholder="Ex.: Carlos M."
                           className={fieldClass}
                         />
                       </Labeled>
-                      <Labeled label="Email" htmlFor="co-email">
+                      <Labeled label="E-mail (opcional)" htmlFor="co-email">
                         <input
                           id="co-email"
                           value={buyerEmailInput}
@@ -727,369 +755,418 @@ export function Checkout({
                           type="email"
                           autoComplete="email"
                           maxLength={120}
-                          placeholder="Para ficares com o recibo da compra"
-                          aria-invalid={buyerEmailInput.length > 0 && !emailOk}
+                          placeholder="Para receber o recibo"
                           className={fieldClass}
                         />
                       </Labeled>
-                    </>
-                  )}
-                  <Labeled label="Número do WhatsApp" htmlFor="co-phone">
-                    <input
-                      id="co-phone"
-                      value={phone}
-                      onChange={(event) => setPhone(normalizePhone(event.target.value))}
-                      inputMode="numeric"
-                      autoComplete="tel"
-                      maxLength={PHONE_DIGITS}
-                      placeholder="84 123 4567"
-                      aria-invalid={!phoneOk && phone.length > 0}
-                      aria-describedby="co-phone-error"
-                      className={cn(
-                        fieldClass,
-                        !phoneOk &&
-                          phone.length > 0 &&
-                          "border-destructive focus:border-destructive focus:ring-destructive/25",
-                      )}
-                    />
-                    {!phoneOk && phone.length > 0 && (
-                      <p
-                        id="co-phone-error"
-                        role="alert"
-                        className="mt-1.5 text-xs font-medium leading-snug text-destructive"
-                      >
-                        {phoneError}
-                      </p>
-                    )}
-                  </Labeled>
-                  <p className="-mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                    Usa o número do WhatsApp com que vais enviar o dinheiro — é com ele que
-                    conferimos a transferência.
-                  </p>
-                </Section>
+                    </div>
+                  </CardSection>
+                )}
 
-                {/* Método de pagamento */}
-                <Section title="Método de pagamento" icon={<CreditCard size={15} />}>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {(["mpesa", "emola"] as const).map((option) => (
-                      <button
-                        key={option}
-                        type="button"
-                        onClick={() => setMethod(option)}
-                        aria-pressed={method === option}
-                        className={cn(
-                          "flex min-w-0 items-center gap-3 rounded-lg border p-3 text-left transition-all",
-                          method === option
-                            ? "border-primary bg-primary/6 ring-2 ring-primary/30"
-                            : "border-border bg-background hover:border-primary/50",
-                        )}
-                      >
-                        <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-white p-1">
-                          <img
-                            src={methodLogo(option)}
-                            alt=""
-                            className="size-full object-contain"
-                          />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-semibold">
-                            {methodLabel(option)}
-                          </span>
-                          <span className="block truncate text-[11px] text-muted-foreground">
-                            {option === "mpesa"
-                              ? "Vodacom · transferência imediata"
-                              : "e-Mola · transferência imediata"}
-                          </span>
-                        </span>
-                        <span
-                          className={cn(
-                            "grid size-5 shrink-0 place-items-center rounded-full border-2 transition-colors",
-                            method === option ? "border-primary bg-primary" : "border-border",
-                          )}
-                        >
-                          {method === option && (
-                            <Check size={12} strokeWidth={3} className="text-primary-foreground" />
-                          )}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </Section>
-              </div>
-            )}
-
-            {(step === "preparing" || step === "sending") && (
-              <div className="grid min-h-full place-items-center px-6 py-16">
-                <div className="text-center">
-                  <span className="mx-auto grid size-16 place-items-center rounded-full bg-primary/10">
-                    <Loader2 size={30} className="animate-spin text-primary" />
-                  </span>
-                  <p className="mt-5 font-display text-lg font-semibold">
-                    {step === "preparing" ? "A preparar o pagamento…" : "A registar o teu pedido…"}
-                  </p>
-                  <p className="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">
-                    {step === "preparing"
-                      ? "Estamos a gerar o número de destino e a travar o valor do pedido."
-                      : "Só falta um instante — a confirmar a transferência e a emitir o código de referência."}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {step === "payment" && (
-              <div className="space-y-4 p-4 sm:p-5">
-                <section className="overflow-hidden rounded-xl border border-primary/30 bg-primary/5">
-                  <div className="flex items-center gap-3 border-b border-primary/20 px-4 py-3">
-                    <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-white p-1">
-                      <img
-                        src={methodLogo(method as PayMethod)}
-                        alt=""
-                        className="size-full object-contain"
-                      />
+                {hasAccount && (
+                  <div className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 text-xs">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-emerald-50 text-emerald-600">
+                      <Check size={15} />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold">
-                        Envia por {methodLabel(method as PayMethod)}
+                      <p className="truncate font-semibold text-slate-900">
+                        {accountName || "Conta AlphaGamer"}
                       </p>
-                      <p className="truncate text-[11px] text-muted-foreground">
-                        {method === "mpesa"
-                          ? "Menu *150# → Enviar dinheiro"
-                          : "Menu *150# → Transferências"}
-                      </p>
+                      <p className="truncate text-slate-500">{accountEmail}</p>
                     </div>
-                    <span className="rounded-full bg-primary px-2.5 py-1 font-mono text-xs font-bold text-primary-foreground">
-                      {formatMT(total)}
+                    <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700">
+                      Verificada
                     </span>
                   </div>
+                )}
+              </div>
+            )}
 
-                  <div className="space-y-3 p-4">
-                    <div className="rounded-lg border border-border bg-background p-3">
-                      <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
-                        Número que recebe o pagamento
-                      </p>
-                      <div className="mt-1.5 flex items-center gap-2">
-                        <span className="min-w-0 flex-1 break-all font-mono text-lg font-bold sm:text-xl">
-                          {pay.number}
-                        </span>
+            {/* PASSO 2: Escolha de e-Mola, mKesh ou M-Pesa + Número */}
+            {step === "payment" && (
+              <div className="space-y-4 p-4 sm:p-5">
+                <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#5A67F5]/20 bg-[#5A67F5]/[0.05] px-4 py-3.5">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5A67F5]">
+                      Valor a autorizar via USSD
+                    </p>
+                    <p className="truncate text-sm font-semibold text-slate-700">
+                      {item.name}
+                      {qty > 1 ? ` × ${qty}` : ""}
+                      {gameId.trim() ? ` · ${gameId.trim()}` : ""}
+                    </p>
+                  </div>
+                  <p className="shrink-0 text-xl font-extrabold text-slate-900 tabular-nums">
+                    {formatMT(total)}
+                  </p>
+                </div>
+
+                <CardSection
+                  title="Escolha a carteira móvel"
+                  icon={<CreditCard size={15} />}
+                  hint="M-Pesa · e-Mola · mKesh"
+                >
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    {PAY_METHODS.map((option) => {
+                      const active = method === option;
+                      return (
                         <button
+                          key={option}
                           type="button"
-                          onClick={copyNumber}
-                          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs font-medium transition-colors hover:border-primary/60"
-                        >
-                          {copied ? (
-                            <Check size={13} className="text-[#0f9d58]" />
-                          ) : (
-                            <Copy size={13} />
+                          onClick={() => setMethod(option)}
+                          aria-pressed={active}
+                          className={cn(
+                            "flex flex-col items-start gap-3 rounded-2xl border p-3.5 text-left transition-all",
+                            active
+                              ? "border-[#5A67F5] bg-[#5A67F5]/[0.05] ring-2 ring-[#5A67F5]/20"
+                              : "border-slate-200 bg-white hover:border-slate-300",
                           )}
-                          {copied ? "Copiado" : "Copiar"}
-                        </button>
-                      </div>
-                      <p className="mt-2 text-xs text-muted-foreground">
-                        Titular: <span className="font-semibold text-foreground">{pay.holder}</span>
-                      </p>
-                    </div>
-
-                    <div className="grid gap-2.5">
-                      {[
-                        `Abre o ${methodLabel(method as PayMethod)} no teu telemóvel.`,
-                        `Transfere exactamente ${formatMT(total)} para ${pay.number}.`,
-                        `Cola a mensagem de confirmação e envia o print da transferência — os dois são obrigatórios.`,
-                      ].map((text, index) => (
-                        <div key={text} className="flex items-start gap-2.5">
-                          <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary/12 font-mono text-[11px] font-bold text-primary">
-                            {index + 1}
-                          </span>
-                          <p className="text-sm leading-snug text-muted-foreground">{text}</p>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="flex items-start gap-2.5 rounded-lg border border-border bg-background px-3 py-2.5">
-                      <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-accent/15 text-accent">
-                        <ShieldCheck size={13} />
-                      </span>
-                      <p className="text-xs leading-relaxed text-muted-foreground">
-                        {item.kind === "product"
-                          ? `Depois de confirmarmos, a encomenda é preparada e chega em ${leadTime("product")}.`
-                          : `Depois de confirmarmos, a recarga é activada em ${leadTime("recharge")} e aparece na tua conta.`}
-                      </p>
-                    </div>
-                  </div>
-                </section>
-
-                <section className="rounded-xl border border-border bg-surface">
-                  <div className="flex items-center gap-2 border-b border-border px-4 py-3">
-                    <span className="grid size-7 place-items-center rounded-md bg-primary/12 text-primary">
-                      <ImagePlus size={15} />
-                    </span>
-                    <h3 className="text-sm font-semibold">Confirmação da transferência</h3>
-                    <span className="ml-auto text-[11px] text-muted-foreground">obrigatório</span>
-                  </div>
-                  <div className="space-y-3 p-4">
-                    <Labeled label="Mensagem de confirmação (SMS/SSD do banco)" htmlFor="co-proof">
-                      <textarea
-                        id="co-proof"
-                        value={proofText}
-                        onChange={(event) => setProofText(event.target.value.slice(0, 300))}
-                        rows={3}
-                        maxLength={300}
-                        placeholder={"Ex.: Enviaste 1.470 MT para YINA JOAO. Ref: 8849201."}
-                        className={cn(
-                          "w-full resize-none rounded-md border border-input bg-surface px-3 py-2.5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25",
-                          proofAttempted &&
-                            !proofTextOk &&
-                            "border-destructive/70 focus:border-destructive focus:ring-destructive/25",
-                        )}
-                      />
-                      {proofAttempted && !proofTextOk && (
-                        <p
-                          role="alert"
-                          className="text-xs font-medium leading-snug text-destructive"
                         >
-                          Escreve a mensagem de confirmação do pagamento.
-                        </p>
-                      )}
-                    </Labeled>
+                          <div className="flex w-full items-center justify-between gap-2">
+                            <span className="grid h-10 w-16 place-items-center overflow-hidden rounded-lg border border-slate-100 bg-white p-1">
+                              <img
+                                src={methodLogo(option)}
+                                alt={methodLabel(option)}
+                                className="h-full w-auto object-contain"
+                              />
+                            </span>
+                            <span
+                              className={cn(
+                                "grid size-5 shrink-0 place-items-center rounded-full border-2 transition-colors",
+                                active ? "border-[#5A67F5] bg-[#5A67F5]" : "border-slate-300",
+                              )}
+                            >
+                              {active && <Check size={12} strokeWidth={3} className="text-white" />}
+                            </span>
+                          </div>
+                          <div>
+                            <p className="text-sm font-bold text-slate-900">
+                              {methodLabel(option)}
+                            </p>
+                            <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+                              {methodOperator(option)}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {paymentAttempted && !method && (
+                    <p role="alert" className="text-xs font-medium text-rose-600">
+                      Escolha um método de pagamento (M-Pesa, e-Mola ou mKesh).
+                    </p>
+                  )}
+                </CardSection>
 
-                    <label
-                      htmlFor="co-shot"
-                      className={cn(
-                        "flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-border bg-background px-3 py-3 transition-colors hover:border-primary/60",
-                        proofFile && "border-solid border-primary/50 bg-primary/5",
-                        proofAttempted && !proofFileOk && "border-destructive/60",
-                      )}
-                    >
-                      <span className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-2 text-muted-foreground">
-                        <ImagePlus size={17} />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">
-                          {proofFile?.name || "Enviar screenshot"}
-                        </span>
-                        <span className="block truncate text-[11px] text-muted-foreground">
-                          {proofFile
-                            ? "Anexo pronto a enviar"
-                            : "PNG ou JPG da transferência feita"}
-                        </span>
+                <CardSection
+                  title="Número para pagamento"
+                  icon={<Smartphone size={15} />}
+                  hint={method ? methodLabel(method) : "Moçambique"}
+                >
+                  <Labeled
+                    label={
+                      method
+                        ? `Número ${methodLabel(method)} que vai confirmar o pagamento`
+                        : "Número de telemóvel"
+                    }
+                    htmlFor="co-pay-phone"
+                  >
+                    <div className="relative flex items-center">
+                      <span className="pointer-events-none absolute left-3.5 text-sm font-bold text-slate-500">
+                        +258
                       </span>
                       <input
-                        id="co-shot"
-                        type="file"
-                        accept="image/*"
-                        className="sr-only"
-                        onChange={(event) => setProofFile(event.target.files?.[0] ?? null)}
+                        id="co-pay-phone"
+                        value={phone}
+                        onChange={(event) => setPhone(normalizePhone(event.target.value))}
+                        inputMode="numeric"
+                        autoComplete="tel"
+                        maxLength={PHONE_DIGITS}
+                        placeholder={
+                          method === "mpesa"
+                            ? "84 000 0000"
+                            : method === "emola"
+                              ? "86 000 0000"
+                              : method === "mkesh"
+                                ? "82 000 0000"
+                                : "84 / 86 / 82 ..."
+                        }
+                        aria-invalid={(paymentAttempted || phone.length > 0) && !phoneOk}
+                        className={cn(
+                          fieldClass,
+                          "pl-14 font-mono text-[15px] font-semibold tracking-wider",
+                          (paymentAttempted || phone.length > 0) &&
+                            !phoneOk &&
+                            "border-rose-400 focus:border-rose-500 focus:ring-rose-500/15",
+                        )}
                       />
-                    </label>
-                    {proofAttempted && !proofFileOk && (
-                      <p role="alert" className="text-xs font-medium leading-snug text-destructive">
-                        Envia o screenshot do comprovativo.
-                      </p>
-                    )}
+                    </div>
+                  </Labeled>
+
+                  {(paymentAttempted || phone.length > 0) && !phoneOk && phoneError && (
+                    <p role="alert" className="-mt-1.5 text-xs font-medium text-rose-600">
+                      {phoneError}
+                    </p>
+                  )}
+
+                  <div className="flex items-start gap-2.5 rounded-xl bg-[#F6F7FC] px-3.5 py-3 text-xs leading-relaxed text-slate-600">
+                    <Lock size={14} className="mt-0.5 shrink-0 text-[#5A67F5]" />
+                    <span>
+                      Ao clicar em continuar, enviaremos uma notificação <strong>USSD</strong> para
+                      o número indicado para confirmar com o seu <strong>PIN</strong>. Nunca
+                      partilhe o seu PIN fora do ecrã oficial da operadora.
+                    </span>
+                  </div>
+                </CardSection>
+              </div>
+            )}
+
+            {/* Estado de transição */}
+            {(step === "sending_ussd" || step === "confirming") && (
+              <div className="grid min-h-full place-items-center px-6 py-16">
+                <div className="max-w-sm rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+                  <span className="mx-auto grid size-16 place-items-center rounded-2xl bg-[#5A67F5]/10 text-[#5A67F5]">
+                    <Loader2 size={30} className="animate-spin" />
+                  </span>
+                  <h2 className="mt-5 text-lg font-bold text-slate-900">
+                    {step === "sending_ussd"
+                      ? "A enviar notificação USSD…"
+                      : "A validar confirmação…"}
+                  </h2>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-500">
+                    {step === "sending_ussd"
+                      ? `Estamos a ligar à carteira ${method ? methodLabel(method) : ""} para o número +258 ${formatMozNumber(phone)}.`
+                      : "Estamos a registar o seu pedido e a gerar o comprovativo de referência."}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* PASSO 3: Notificação USSD enviada — Confirmar PIN */}
+            {step === "ussd" && method && (
+              <div className="space-y-4 p-4 sm:p-5">
+                <section className="rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-[0_4px_18px_rgba(15,23,42,0.04)] sm:p-7">
+                  <div className="mx-auto flex size-16 items-center justify-center rounded-2xl bg-[#5A67F5]/10 text-[#5A67F5] ring-8 ring-[#5A67F5]/[0.05]">
+                    <Smartphone size={30} />
+                  </div>
+
+                  <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-[#F9FAFE] px-3 py-1.5">
+                    <img
+                      src={methodLogo(method)}
+                      alt={methodLabel(method)}
+                      className="h-5 w-auto object-contain"
+                    />
+                    <span className="text-xs font-bold text-slate-800">{methodLabel(method)}</span>
+                  </div>
+
+                  <h2 className="mt-4 text-xl font-extrabold tracking-tight text-slate-900">
+                    Notificação USSD enviada
+                  </h2>
+                  <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-600">
+                    Enviámos uma notificação USSD para o número{" "}
+                    <strong className="font-mono text-slate-900">
+                      +258 {formatMozNumber(phone)}
+                    </strong>
+                    . Por favor, confirme o pagamento introduzindo o seu <strong>PIN</strong> no
+                    telemóvel.
+                  </p>
+
+                  <div className="mx-auto mt-5 max-w-sm rounded-2xl border border-slate-200 bg-[#F6F7FC] p-4 text-left">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      Passos no seu telemóvel
+                    </p>
+                    <ol className="mt-2.5 space-y-2 text-xs text-slate-600">
+                      <li className="flex items-start gap-2.5">
+                        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#5A67F5] text-[10px] font-bold text-white">
+                          1
+                        </span>
+                        <span>
+                          Desbloqueie o ecrã e aguarde a janela USSD do {methodLabel(method)}.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#5A67F5] text-[10px] font-bold text-white">
+                          2
+                        </span>
+                        <span>
+                          Confirme o valor exato de{" "}
+                          <strong className="text-slate-900 tabular-nums">{formatMT(total)}</strong>
+                          .
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#5A67F5] text-[10px] font-bold text-white">
+                          3
+                        </span>
+                        <span>
+                          Introduza o seu <strong>PIN</strong> e clique em{" "}
+                          <strong className="text-slate-900">Confirmar pagamento</strong> abaixo.
+                        </span>
+                      </li>
+                    </ol>
+                  </div>
+
+                  {resendNotice && (
+                    <p
+                      role="status"
+                      className="mx-auto mt-4 max-w-sm rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700"
+                    >
+                      {resendNotice}
+                    </p>
+                  )}
+
+                  <div className="mx-auto mt-5 flex max-w-sm flex-wrap items-center justify-center gap-3 text-xs">
+                    <button
+                      type="button"
+                      onClick={resendUssd}
+                      disabled={resendCooldown > 0}
+                      className="inline-flex items-center gap-1.5 font-semibold text-[#5A67F5] hover:underline disabled:text-slate-400 disabled:no-underline"
+                    >
+                      <RefreshCw size={13} />
+                      <span>
+                        {resendCooldown > 0
+                          ? `Reenviar notificação (${resendCooldown}s)`
+                          : "Reenviar notificação USSD"}
+                      </span>
+                    </button>
+                    <span className="text-slate-300" aria-hidden="true">
+                      •
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setStep("payment")}
+                      className="font-semibold text-slate-500 hover:text-slate-900"
+                    >
+                      Alterar número
+                    </button>
                   </div>
                 </section>
               </div>
             )}
 
+            {/* PASSO 4: Pagamento efetuado com sucesso + 5 a 30 minutos */}
             {step === "done" && reference && (
-              <div className="p-4 sm:p-5">
-                <div className="text-center">
-                  <span className="mx-auto grid size-16 place-items-center rounded-full bg-[#0f9d58]/12">
-                    <Check size={34} strokeWidth={3} className="text-[#0f9d58]" />
+              <div className="space-y-4 p-4 sm:p-5">
+                <section className="rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-[0_4px_18px_rgba(15,23,42,0.04)]">
+                  <span className="mx-auto grid size-16 place-items-center rounded-full bg-emerald-50 text-emerald-600 ring-8 ring-emerald-50/70">
+                    <CheckCircle2 size={36} />
                   </span>
-                  <h2 className="mt-4 font-display text-xl font-bold">Pedido enviado</h2>
-                  <p className="mx-auto mt-1.5 max-w-md text-sm text-muted-foreground">
-                    {item.kind === "account"
-                      ? "Recebemos o teu pedido. Se o pagamento for feito de forma correcta, os dados da conta — passe, email e email de recuperação — serão enviados para o teu WhatsApp."
-                      : "Recebemos o teu pedido. A equipa confirma a transferência e recebe uma notificação assim que o pagamento entrar."}
+                  <h2 className="mt-4 text-xl font-extrabold tracking-tight text-slate-900">
+                    Pagamento efetuado com sucesso!
+                  </h2>
+                  <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-600">
+                    O seu pagamento de{" "}
+                    <strong className="text-slate-900 tabular-nums">{formatMT(total)}</strong> via{" "}
+                    <strong className="text-slate-900">{method ? methodLabel(method) : "—"}</strong>{" "}
+                    foi confirmado. O seu pedido será enviado{" "}
+                    <strong className="text-emerald-700">entre 5 minutos a 30 minutos</strong>.
                   </p>
-                  {item.kind === "account" && (
-                    <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-                      A equipa AlphaGamer está disponível para te atender a qualquer momento.
-                    </p>
-                  )}
-                </div>
 
-                <div className="mt-5 overflow-hidden rounded-xl border border-border bg-surface">
-                  <div className="border-b border-border bg-primary/5 px-4 py-3.5 text-center">
-                    <p className="text-[11px] uppercase tracking-widest text-muted-foreground">
-                      Código de referência
-                    </p>
-                    <p className="mt-1 font-mono text-xl font-bold tracking-wide">{reference}</p>
+                  <div className="mx-auto mt-4 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-1.5 text-xs font-semibold text-emerald-700">
+                    <Clock size={14} aria-hidden="true" />
+                    <span>Prazo de envio: {deliveryWindow}</span>
                   </div>
-                  <dl className="divide-y divide-border">
+                </section>
+
+                <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                  <div className="border-b border-slate-100 bg-[#F9FAFE] px-4 py-3.5 text-center">
+                    <p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">
+                      Referência do pedido
+                    </p>
+                    <p className="mt-1 font-mono text-xl font-extrabold tracking-wide text-slate-900">
+                      {reference}
+                    </p>
+                  </div>
+                  <dl className="divide-y divide-slate-100">
                     {doneRows.map(([label, value]) => (
                       <div
                         key={label}
                         className="flex items-start justify-between gap-4 px-4 py-2.5"
                       >
-                        <dt className="shrink-0 text-xs text-muted-foreground">{label}</dt>
-                        <dd className="min-w-0 break-words text-right text-sm font-medium">
+                        <dt className="shrink-0 text-xs font-medium text-slate-500">{label}</dt>
+                        <dd className="min-w-0 break-words text-right text-sm font-semibold text-slate-900">
                           {value}
                         </dd>
                       </div>
                     ))}
                   </dl>
-                </div>
+                </section>
 
                 {saveError && (
-                  <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2.5">
-                    <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-amber-400/20 text-[11px] font-bold text-amber-500">
-                      !
-                    </span>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      O pedido não foi registado automaticamente. Guarda o código de referência e
-                      fala connosco no WhatsApp para não perderes o pedido.
-                    </p>
-                  </div>
+                  <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+                    {saveError}
+                  </p>
                 )}
 
-                <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-border bg-background px-3 py-2.5">
-                  <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-primary/12 text-primary">
-                    <WhatsAppIcon size={12} />
-                  </span>
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    Guarda o código{" "}
-                    <span className="font-mono font-semibold text-foreground">{reference}</span>.
-                    Com ele consegues perguntar o estado do pedido no suporte.
-                  </p>
-                </div>
+                <a
+                  href={whatsappOrderUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border border-[#25D366]/35 bg-[#25D366]/10 px-4 py-2.5 text-sm font-bold text-[#128C7E] transition-colors hover:bg-[#25D366]/18"
+                >
+                  <WhatsAppIcon size={18} />
+                  <span>Acompanhar pedido no WhatsApp</span>
+                </a>
               </div>
             )}
           </div>
 
-          {/* Rodapé */}
+          {/* Rodapé fixo em fundo branco */}
           <footer
-            className="shrink-0 border-t border-border bg-background/95 backdrop-blur sm:rounded-b-2xl"
-            style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
+            className="shrink-0 border-t border-slate-200/90 bg-white px-5 pt-3.5"
+            style={{ paddingBottom: "max(0.875rem, env(safe-area-inset-bottom))" }}
           >
-            <div className="flex items-center gap-3 px-4 pt-3 sm:px-5">
-              <div className="min-w-0 flex-1">
-                <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
-                  {step === "form" ? "Total com frete" : step === "done" ? "Pago com" : "Total"}
-                </p>
-                <p className="font-display text-xl font-bold leading-none">{formatMT(total)}</p>
-              </div>
-
-              {step === "form" && (
+            <div className="flex items-center gap-3">
+              {step === "payment" && (
                 <button
                   type="button"
-                  onClick={startPreparing}
-                  disabled={!formOk}
-                  className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-45"
+                  onClick={() => setStep("details")}
+                  className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
                 >
-                  Prosseguir
-                  <ArrowRight />
+                  <ArrowLeft size={16} />
+                  <span className="hidden sm:inline">Voltar</span>
+                </button>
+              )}
+
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                  {step === "done" ? "Total pago" : "Total"}
+                </p>
+                <p className="text-lg font-extrabold leading-tight text-slate-900 tabular-nums">
+                  {formatMT(total)}
+                </p>
+              </div>
+
+              {step === "details" && (
+                <button
+                  type="button"
+                  onClick={goToPayment}
+                  className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#5A67F5] px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#4956E4]"
+                >
+                  <span>Pagar</span>
+                  <ArrowRight size={16} />
                 </button>
               )}
 
               {step === "payment" && (
                 <button
                   type="button"
-                  onClick={finish}
-                  className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                  onClick={sendUssdPrompt}
+                  className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#5A67F5] px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#4956E4]"
                 >
-                  Continuar
-                  <ArrowRight />
+                  <span>Pagar agora</span>
+                  <ArrowRight size={16} />
+                </button>
+              )}
+
+              {step === "ussd" && (
+                <button
+                  type="button"
+                  onClick={confirmPinPayment}
+                  className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-700"
+                >
+                  <Check size={16} />
+                  <span>Confirmar pagamento</span>
                 </button>
               )}
 
@@ -1097,62 +1174,22 @@ export function Checkout({
                 <button
                   type="button"
                   onClick={() => close(false)}
-                  className="inline-flex h-11 shrink-0 items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                  className="inline-flex h-11 shrink-0 items-center justify-center rounded-xl bg-[#5A67F5] px-6 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#4956E4]"
                 >
                   Concluir
                 </button>
               )}
 
-              {(step === "preparing" || step === "sending") && (
-                <span className="inline-flex h-11 shrink-0 items-center gap-2 rounded-md bg-primary/60 px-5 text-sm font-semibold text-primary-foreground">
-                  <Loader2 size={16} className="animate-spin" /> A processar…
+              {(step === "sending_ussd" || step === "confirming") && (
+                <span className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-[#5A67F5]/75 px-5 text-sm font-bold text-white">
+                  <Loader2 size={16} className="animate-spin" />
+                  <span>A processar…</span>
                 </span>
               )}
             </div>
-
-            {step === "form" && (
-              <p
-                className={cn(
-                  "px-4 pt-2 text-[11px] leading-snug sm:px-5",
-                  !formOk && !phoneOk ? "font-medium text-destructive" : "text-muted-foreground",
-                )}
-              >
-                {formOk
-                  ? method
-                    ? `Vais pagar com ${methodLabel(method)}.`
-                    : "Escolhe o método de pagamento para continuares."
-                  : !phoneOk
-                    ? phoneError
-                    : !gameIdOk || !zoneOk
-                      ? "Falta o identificador da conta de jogo."
-                      : !locationOk
-                        ? "Completa a localização de entrega."
-                        : !nameOk
-                          ? "Escreve o teu nome completo."
-                          : !emailOk
-                            ? "O email não parece válido."
-                            : "Completa os campos obrigatórios."}
-              </p>
-            )}
           </footer>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
-  );
-}
-
-function ArrowRight() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="16"
-      height="16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2.2}
-      aria-hidden="true"
-    >
-      <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }

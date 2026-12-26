@@ -39,14 +39,30 @@ export const GAME_ID_FIELDS: Record<string, GameIdRequirement> = {
     placeholder: "1234567890",
     hint: "No eFootball IOS, toca no teu perfil: o Player ID aparece por baixo do nome. Usa só os números para as Coins irem para a conta certa.",
   },
-  roblox: null,
+  codm: {
+    label: "UID do jogador (Call of Duty Mobile)",
+    placeholder: "6742981034567890123",
+    hint: "Abre Call of Duty Mobile → Perfil → ícone Legal e Privacidade / Básico para copiar o teu UID numérico.",
+  },
+  fortnite: {
+    label: "Epic Games ID / Nickname",
+    placeholder: "Ex.: AlphaMz_99",
+    prefix: "Epic",
+    hint: "Indica exactamente o nome de utilizador Epic Games ligado à tua conta Fortnite.",
+  },
+  roblox: {
+    label: "Username do Roblox",
+    placeholder: "Ex.: @AlphaPlayerMZ",
+    prefix: "@",
+    hint: "Indica o teu nome de utilizador exacto (username) do Roblox — não é o nome de exibição.",
+  },
 };
 
-/** Cartões-presente não pedem ID de jogo: o código é entregue ao próprio cliente. */
+/** Cartões-presente e subscrições digitais não pedem ID de jogo: a entrega é digital ao próprio cliente. */
 export function gameIdField(gameId: string): GameIdRequirement {
   return GAME_ID_FIELDS[gameId] ?? null;
 }
 
 export function isGiftCard(group: string): boolean {
-  return group === "Cartões-presente";
+  return group === "Cartões-presente" || group === "Plataformas";
 }

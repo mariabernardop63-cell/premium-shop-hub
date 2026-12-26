@@ -1,16 +1,15 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { ArrowRight, Coins, Gem, Gift } from "lucide-react";
-import { FeaturedAccounts } from "@/components/featured-accounts";
-import { HeroDiamond } from "@/components/hero-diamond";
-import { HeroOffers } from "@/components/hero-offers";
-import { LikeButton } from "@/components/like-button";
-import { ProductPhoto } from "@/components/product-photo";
-import { SellAccountButton } from "@/components/sell-account";
-import { FAQ_ITEMS, SITE_URL } from "@/lib/seo";
-import { useChrome } from "@/components/chrome-context";
+import { ArrowRight, Check, Search, ShoppingCart, Star, X } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { useAuth } from "@/components/auth-provider";
 import { useCatalog } from "@/components/catalog-provider";
-import { PackageLabel } from "@/components/package-label";
-import { games, packages, phoneCardImage } from "@/lib/catalog";
+import { useChrome } from "@/components/chrome-context";
+import { EarnIcon, GamesIcon, StoreIcon, SupportIcon } from "@/components/welcome-icons";
+import { CartDialog, GameThumb, WelcomeHeaderShell } from "@/components/welcome-shell";
+import { currencyIconForGame, useCart } from "@/lib/cart";
+import { accountCardImage, games, packages, phoneCardImage } from "@/lib/catalog";
+import type { CheckoutItem } from "@/lib/checkout";
+import { SITE_URL } from "@/lib/seo";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -38,361 +37,485 @@ export const Route = createFileRoute("/")({
   component: Storefront,
 });
 
-const homeCategories = games
-  .filter((game) => game.id !== "tudo" && game.id !== "pubg")
-  .slice(0, 4)
-  .map(({ logo, name, id, logoClass, flag }) => ({
-    logo: logo ?? "/garena-g.png",
-    label: name,
-    detail:
-      id === "free-fire"
-        ? "Região Africana"
-        : id === "free-fire-br"
-          ? "Servidor brasileiro"
-          : id === "efootball"
-            ? "Coins para iOS"
-            : "Robux e gift cards",
-    cls: logoClass ?? "h-10",
-    flag: flag ?? "",
-    game: id,
-  }));
-
-const featuredIds = ["ff-100", "ff-210", "ff-530", "ef-300", "ef-550", "ff-weekly-lite"];
-const featuredProducts = featuredIds
-  .map((id) => packages.find((item) => item.id === id))
-  .filter((item): item is NonNullable<typeof item> => Boolean(item));
+const FEATURED_PACKAGE_IDS = [
+  "ff-100",
+  "pubg-300",
+  "rbx-10",
+  "ef-300",
+  "ff-530",
+  "pubg-600",
+  "rbx-20",
+  "ef-550",
+];
+const FEATURED_PACKAGES = FEATURED_PACKAGE_IDS.map((id) =>
+  packages.find((item) => item.id === id),
+).filter((item): item is NonNullable<typeof item> => Boolean(item));
 
 function Storefront() {
   return <HomeContent />;
 }
 
 function HomeContent() {
+  const { user, profile } = useAuth();
   const { openChat, openCheckout } = useChrome();
-  const { phones } = useCatalog();
+  const { phones, accounts } = useCatalog();
+  const {
+    cart,
+    cartCount,
+    cartTotal,
+    recentlyAddedId,
+    addToCart,
+    updateCartQty,
+    removeFromCart,
+    clearCart,
+  } = useCart();
 
-  const scrollTo = (id: string) =>
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+  const [query, setQuery] = useState("");
+  const [cartOpen, setCartOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
+
+  const fullName =
+    profile?.full_name ?? (user?.user_metadata?.["full_name"] as string | undefined) ?? "";
+  const firstName = fullName.trim().split(/\s+/)[0] ?? "";
+  const trimmedQuery = query.trim().toLowerCase();
+
+  const searchResults = useMemo(() => {
+    if (!trimmedQuery) return null;
+
+    const matchedGames = games.filter(
+      (game) => game.id !== "tudo" && game.name.toLowerCase().includes(trimmedQuery),
+    );
+    const matchedPackages = packages
+      .filter((pkg) => {
+        const gameName = games.find((g) => g.id === pkg.game)?.name ?? "";
+        return (
+          pkg.name.toLowerCase().includes(trimmedQuery) ||
+          pkg.group.toLowerCase().includes(trimmedQuery) ||
+          gameName.toLowerCase().includes(trimmedQuery)
+        );
+      })
+      .slice(0, 4);
+    const matchedAccounts = accounts
+      .filter(
+        (acc) =>
+          acc.name.toLowerCase().includes(trimmedQuery) ||
+          acc.gameLabel.toLowerCase().includes(trimmedQuery) ||
+          acc.summary.toLowerCase().includes(trimmedQuery),
+      )
+      .slice(0, 3);
+    const matchedPhones = phones
+      .filter(
+        (phone) =>
+          phone.name.toLowerCase().includes(trimmedQuery) ||
+          phone.brand.toLowerCase().includes(trimmedQuery) ||
+          phone.detail.toLowerCase().includes(trimmedQuery),
+      )
+      .slice(0, 3);
+
+    const total =
+      matchedGames.length + matchedPackages.length + matchedAccounts.length + matchedPhones.length;
+
+    return {
+      total,
+      matchedGames,
+      matchedPackages,
+      matchedAccounts,
+      matchedPhones,
+    };
+  }, [trimmedQuery, accounts, phones]);
+
+  const handleSearchSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!query.trim()) {
+      inputRef.current?.focus();
+      return;
+    }
+    resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
 
   return (
-    <>
-      <section
-        id="inicio"
-        className="relative isolate flex min-h-[560px] scroll-mt-28 items-center overflow-hidden bg-background sm:min-h-[600px] md:scroll-mt-16 md:items-end md:min-h-[680px]"
-      >
-        <div aria-hidden="true" className="absolute inset-0">
-          <img
-            src="/hero-bg.jpg"
-            alt=""
-            className="size-full object-cover object-center opacity-60"
-          />
-          <div className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(9,10,15,0.05)_0%,rgba(9,10,15,0.45)_14%,rgba(9,10,15,0.9)_26%,rgba(9,10,15,0.99)_34%,rgba(9,10,15,1)_55%)] md:hidden" />
-          <div className="absolute inset-0 hidden bg-[linear-gradient(to_right,rgba(9,10,15,0.98)_0%,rgba(9,10,15,0.96)_45%,rgba(9,10,15,0.86)_58%,rgba(9,10,15,0.5)_78%,rgba(9,10,15,0.3)_100%)] md:block" />
-        </div>
-        <div className="relative z-10 mx-auto w-full max-w-6xl px-4 pb-12 pt-24 sm:px-6 md:pb-20 md:pt-28">
-          <div className="animate-rise max-w-3xl">
-            <div className="flex items-center justify-center gap-2.5 md:justify-start md:gap-5">
-              <h1 className="min-w-0 text-balance text-center font-display text-[clamp(1.5rem,6.5vw,4.5rem)] font-bold leading-[1.06] md:max-w-3xl md:text-left">
-                O teu universo gamer começa na <span className="text-primary">AlphaGamer.</span>
-              </h1>
-              <HeroDiamond className="size-[4rem] shrink-0 min-[340px]:size-[4.5rem] md:hidden" />
-            </div>
-            <p className="mt-5 hidden max-w-[48ch] text-base text-hero-muted sm:text-lg md:block">
-              Recargas, gift cards e contas de Free Fire com compra protegida e suporte que responde
-              de verdade.
+    <div
+      style={{ fontFamily: "var(--font-welcome), var(--font-body), sans-serif" }}
+      className="bg-[#F6F7FC] text-slate-900"
+    >
+      <WelcomeHeaderShell activeNav="/" cartCount={cartCount} onOpenCart={() => setCartOpen(true)}>
+        <div className="flex items-center justify-between gap-4 pt-0.5">
+          <div className="min-w-0">
+            <h1 className="text-balance text-[26px] font-bold leading-tight tracking-tight text-white sm:text-3xl lg:text-[34px]">
+              {firstName
+                ? `${firstName}, recarregue em segundos`
+                : "Recargas e produtos digitais em Moçambique"}
+            </h1>
+            <p className="mt-1.5 max-w-2xl text-sm font-medium text-white/85">
+              Diamantes, UC, Robux, Gift Cards e subscrições com pagamento seguro via M-Pesa, e-Mola
+              e mKesh.
             </p>
-            <div className="mt-7 hidden flex-wrap gap-3 md:flex">
-              <button
-                onClick={() => scrollTo("produtos")}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
-              >
-                Ver ofertas <ArrowRight size={17} />
-              </button>
-              <button
-                onClick={() => openChat()}
-                className="rounded-md border border-hero-border bg-hero-surface px-5 py-3 text-sm font-medium backdrop-blur transition-colors hover:bg-surface-2"
-              >
-                Falar no chat
-              </button>
-            </div>
-            <div className="mt-8 hidden flex-wrap gap-x-6 gap-y-2 font-mono text-xs text-hero-muted md:flex">
-              <span>Compra protegida</span>
-              <span>Atendimento online</span>
-              <span>Entrega digital</span>
-            </div>
-            <HeroOffers />
           </div>
         </div>
-      </section>
 
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <section id="categorias" className="scroll-mt-28 py-10 md:scroll-mt-20">
-          <div className="mb-5 flex items-baseline justify-between">
-            <h2 className="font-display text-2xl font-semibold">Categorias</h2>
-            <Link
-              to="/explorar"
-              className="font-mono text-xs text-muted-foreground hover:text-foreground"
+        <form
+          onSubmit={handleSearchSubmit}
+          role="search"
+          className="mt-5 flex items-center gap-2 rounded-2xl bg-white p-1.5 pl-4 shadow-[0_14px_30px_rgba(22,32,102,0.22)]"
+        >
+          <Search size={18} className="shrink-0 text-slate-400" aria-hidden="true" />
+          <input
+            ref={inputRef}
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Pesquisar jogos, recargas, loja..."
+            aria-label="Pesquisar jogos, recargas ou loja"
+            className="min-w-0 flex-1 bg-transparent py-2 text-sm text-slate-900 outline-none placeholder:text-slate-400"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              aria-label="Limpar pesquisa"
+              className="grid min-h-[40px] min-w-[40px] shrink-0 place-items-center rounded-xl text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
             >
-              ver tudo →
-            </Link>
-          </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {homeCategories.map(({ logo, label, detail, cls, game, flag }) => (
-              <Link
-                key={label}
-                to="/explorar"
-                search={{ game }}
-                className="relative rounded-lg border border-border bg-surface p-4 text-left transition-colors hover:border-primary/60"
-              >
-                {flag ? (
-                  <span
-                    className="absolute right-3 top-3 text-lg leading-none"
-                    aria-hidden="true"
-                    title={label}
-                  >
-                    {flag}
-                  </span>
-                ) : null}
-                <span className="flex h-12 items-center">
-                  <img
-                    src={logo}
-                    alt=""
-                    aria-hidden="true"
-                    loading="lazy"
-                    className={`h-8 w-auto max-w-full object-contain ${cls}`}
-                  />
-                </span>
-                <p className="mt-3 text-sm font-medium">{label}</p>
-                <p className="font-mono text-[11px] text-muted-foreground">{detail}</p>
-              </Link>
-            ))}
-          </div>
-        </section>
+              <X size={16} />
+            </button>
+          )}
+          <button
+            type="submit"
+            aria-label="Pesquisar"
+            className="grid size-10 min-h-[40px] min-w-[40px] shrink-0 place-items-center rounded-xl bg-[#5A67F5] text-white shadow-sm transition-colors hover:bg-[#4956E4]"
+          >
+            <ArrowRight size={18} aria-hidden="true" />
+          </button>
+        </form>
+      </WelcomeHeaderShell>
 
-        <section id="produtos" className="scroll-mt-28 py-8 md:scroll-mt-20">
-          <div className="mb-5 flex items-baseline justify-between">
-            <h2 className="font-display text-2xl font-semibold">Mais vendidos</h2>
-            <span className="font-mono text-xs text-muted-foreground">estoque atualizado</span>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {featuredProducts.map(({ icon: Icon, ...product }) => (
-              <article
-                key={product.id}
-                className="rounded-lg border border-border bg-surface p-5 transition-colors hover:border-primary/60"
+      <div className="relative z-20 -mt-6 rounded-t-[28px] bg-[#F6F7FC] pb-12 pt-6 md:rounded-t-[32px] md:pb-16 md:pt-8">
+        <div className="mx-auto w-full max-w-[1440px] space-y-7 px-4 sm:px-6 md:space-y-9 lg:px-10 xl:px-12">
+          {/* Four Category Shortcut Options: Jogos, Loja, Ganhar, Suporte */}
+          <nav aria-label="Atalhos principais">
+            <div className="grid grid-cols-4 gap-2 sm:gap-4 md:grid-cols-4">
+              <Link
+                to="/jogos"
+                className="group flex min-h-[44px] flex-col items-center gap-2 text-center md:flex-row md:items-center md:gap-3.5 md:rounded-2xl md:border md:border-slate-100 md:bg-white md:p-4 md:text-left md:shadow-[0_6px_22px_rgba(24,35,89,0.05)] md:transition-all md:hover:-translate-y-0.5 md:hover:border-[#5A67F5]/30"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <PackageLabel pkg={product} />
-                  <span className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-2 text-accent">
-                    <Icon size={17} aria-hidden="true" />
+                <span className="grid size-14 shrink-0 place-items-center rounded-[20px] bg-gradient-to-b from-[#6C75FA] to-[#5662EE] text-white shadow-[0_10px_22px_rgba(92,102,243,0.28)] ring-1 ring-inset ring-white/25 transition-transform duration-150 group-hover:-translate-y-0.5 group-active:scale-95 md:size-12 md:rounded-2xl md:group-hover:translate-y-0">
+                  <GamesIcon size={24} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block max-w-full truncate text-xs font-semibold text-slate-700 sm:text-sm md:font-bold md:text-slate-900">
+                    Jogos
                   </span>
+                  <span className="mt-0.5 hidden truncate text-xs text-slate-500 md:block">
+                    Recargas oficiais por jogo
+                  </span>
+                </span>
+              </Link>
+
+              <Link
+                to="/loja"
+                className="group flex min-h-[44px] flex-col items-center gap-2 text-center md:flex-row md:items-center md:gap-3.5 md:rounded-2xl md:border md:border-slate-100 md:bg-white md:p-4 md:text-left md:shadow-[0_6px_22px_rgba(24,35,89,0.05)] md:transition-all md:hover:-translate-y-0.5 md:hover:border-[#5A67F5]/30"
+              >
+                <span className="grid size-14 shrink-0 place-items-center rounded-[20px] bg-gradient-to-b from-[#FB6B93] to-[#EE4B78] text-white shadow-[0_10px_22px_rgba(244,88,132,0.28)] ring-1 ring-inset ring-white/25 transition-transform duration-150 group-hover:-translate-y-0.5 group-active:scale-95 md:size-12 md:rounded-2xl md:group-hover:translate-y-0">
+                  <StoreIcon size={24} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block max-w-full truncate text-xs font-semibold text-slate-700 sm:text-sm md:font-bold md:text-slate-900">
+                    Loja
+                  </span>
+                  <span className="mt-0.5 hidden truncate text-xs text-slate-500 md:block">
+                    Gift cards, Spotify e Netflix
+                  </span>
+                </span>
+              </Link>
+
+              <Link
+                to="/ganhar"
+                className="group flex min-h-[44px] flex-col items-center gap-2 text-center md:flex-row md:items-center md:gap-3.5 md:rounded-2xl md:border md:border-slate-100 md:bg-white md:p-4 md:text-left md:shadow-[0_6px_22px_rgba(24,35,89,0.05)] md:transition-all md:hover:-translate-y-0.5 md:hover:border-[#5A67F5]/30"
+              >
+                <span className="grid size-14 shrink-0 place-items-center rounded-[20px] bg-gradient-to-b from-[#53BDFF] to-[#34A4F3] text-white shadow-[0_10px_22px_rgba(61,171,247,0.28)] ring-1 ring-inset ring-white/25 transition-transform duration-150 group-hover:-translate-y-0.5 group-active:scale-95 md:size-12 md:rounded-2xl md:group-hover:translate-y-0">
+                  <EarnIcon size={24} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block max-w-full truncate text-xs font-semibold text-slate-700 sm:text-sm md:font-bold md:text-slate-900">
+                    Ganhar
+                  </span>
+                  <span className="mt-0.5 hidden truncate text-xs text-slate-500 md:block">
+                    Receba 100 Diamantes grátis
+                  </span>
+                </span>
+              </Link>
+
+              <button
+                type="button"
+                onClick={() => openChat()}
+                className="group flex min-h-[44px] flex-col items-center gap-2 text-center md:flex-row md:items-center md:gap-3.5 md:rounded-2xl md:border md:border-slate-100 md:bg-white md:p-4 md:text-left md:shadow-[0_6px_22px_rgba(24,35,89,0.05)] md:transition-all md:hover:-translate-y-0.5 md:hover:border-[#5A67F5]/30"
+              >
+                <span className="grid size-14 shrink-0 place-items-center rounded-[20px] bg-gradient-to-b from-[#7B83FA] to-[#636CF1] text-white shadow-[0_10px_22px_rgba(104,112,245,0.28)] ring-1 ring-inset ring-white/25 transition-transform duration-150 group-hover:-translate-y-0.5 group-active:scale-95 md:size-12 md:rounded-2xl md:group-hover:translate-y-0">
+                  <SupportIcon size={24} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block max-w-full truncate text-xs font-semibold text-slate-700 sm:text-sm md:font-bold md:text-slate-900">
+                    Suporte
+                  </span>
+                  <span className="mt-0.5 hidden truncate text-xs text-slate-500 md:block">
+                    Atendimento rápido por chat
+                  </span>
+                </span>
+              </button>
+            </div>
+          </nav>
+
+          {/* Live Search Results */}
+          {searchResults && (
+            <section
+              ref={resultsRef}
+              aria-label="Resultados da pesquisa"
+              className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_8px_24px_rgba(24,35,89,0.06)] sm:p-5"
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-slate-900">
+                  Resultados para “{query.trim()}”
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  className="text-xs font-semibold text-[#5A67F5] hover:underline"
+                >
+                  Limpar
+                </button>
+              </div>
+
+              {searchResults.total === 0 ? (
+                <p className="py-4 text-sm text-slate-500">
+                  Nenhum jogo, pacote ou produto encontrado. Tenta “Free Fire”, “PUBG”, “Roblox”,
+                  “Call of Duty”, “Fortnite” ou “Oppo”.
+                </p>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {searchResults.matchedGames.map((game) => (
+                    <Link
+                      key={game.id}
+                      to="/recargas"
+                      search={{ game: game.id }}
+                      className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 transition-colors hover:border-[#5A67F5]/40"
+                    >
+                      <GameThumb gameId={game.id} sizeClass="size-12" roundedClass="rounded-lg" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-slate-900">{game.name}</p>
+                        <p className="truncate text-xs text-slate-500">Recargas e pacotes</p>
+                      </div>
+                      <span className="shrink-0 whitespace-nowrap rounded-full bg-[#5A67F5] px-3 py-1.5 text-xs font-semibold text-white">
+                        Abrir
+                      </span>
+                    </Link>
+                  ))}
+
+                  {searchResults.matchedPackages.map((pkg) => {
+                    const gameName = games.find((g) => g.id === pkg.game)?.name ?? pkg.detail;
+                    const iconAsset = currencyIconForGame(pkg.game);
+                    const checkoutItem: CheckoutItem = {
+                      kind: "recharge",
+                      id: pkg.id,
+                      name: pkg.name,
+                      price: pkg.price,
+                      subtitle: gameName,
+                      detail: pkg.detail,
+                      gameId: pkg.game,
+                      group: pkg.group,
+                      image: iconAsset.src,
+                    };
+                    return (
+                      <div
+                        key={pkg.id}
+                        className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5"
+                      >
+                        <GameThumb
+                          gameId={pkg.game}
+                          sizeClass="size-12"
+                          roundedClass="rounded-lg"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-slate-900">
+                            {pkg.name}
+                          </p>
+                          <p className="truncate text-xs text-slate-500 tabular-nums">
+                            {gameName} · {pkg.price}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openCheckout(checkoutItem)}
+                          className="shrink-0 whitespace-nowrap rounded-full bg-[#5A67F5] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#4956E4]"
+                        >
+                          Comprar
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  {searchResults.matchedAccounts.map((acc) => (
+                    <Link
+                      key={acc.id}
+                      to="/acc/$accountId"
+                      params={{ accountId: acc.id }}
+                      className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 transition-colors hover:border-[#5A67F5]/40"
+                    >
+                      <img
+                        src={accountCardImage(acc)}
+                        alt={acc.name}
+                        referrerPolicy="no-referrer"
+                        className="size-12 shrink-0 rounded-lg object-cover"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-slate-900">{acc.name}</p>
+                        <p className="truncate text-xs text-slate-500 tabular-nums">
+                          {acc.gameLabel} · {acc.price}
+                        </p>
+                      </div>
+                      <span className="shrink-0 whitespace-nowrap rounded-full bg-[#5A67F5] px-3.5 py-1.5 text-xs font-semibold text-white">
+                        Ver
+                      </span>
+                    </Link>
+                  ))}
+
+                  {searchResults.matchedPhones.map((phone) => (
+                    <Link
+                      key={phone.id}
+                      to="/loja/$productId"
+                      params={{ productId: phone.id }}
+                      className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 transition-colors hover:border-[#5A67F5]/40"
+                    >
+                      <img
+                        src={phoneCardImage(phone)}
+                        alt={phone.name}
+                        referrerPolicy="no-referrer"
+                        className="size-12 shrink-0 rounded-lg bg-slate-100 object-contain p-1"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-slate-900">
+                          {phone.name}
+                        </p>
+                        <p className="truncate text-xs text-slate-500 tabular-nums">
+                          Loja · {phone.price}
+                        </p>
+                      </div>
+                      <span className="shrink-0 whitespace-nowrap rounded-full bg-[#5A67F5] px-3.5 py-1.5 text-xs font-semibold text-white">
+                        Ver
+                      </span>
+                    </Link>
+                  ))}
                 </div>
-                <h3 className="mt-3 font-display text-lg font-semibold">{product.name}</h3>
-                <p className="font-mono text-xs text-muted-foreground">{product.detail}</p>
-                <div className="mt-5 flex items-end justify-between gap-3">
-                  <p className="font-display text-2xl font-bold">{product.price}</p>
-                  <button
-                    onClick={() =>
-                      openCheckout({
-                        kind: "recharge",
-                        id: product.id,
-                        name: product.name,
-                        price: product.price,
-                        subtitle:
-                          games.find((game) => game.id === product.game)?.name ?? product.detail,
-                        detail: product.detail,
-                        gameId: product.game,
-                        group: product.group,
-                      })
-                    }
-                    className="rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
+              )}
+            </section>
+          )}
+
+          {/* Novidades e ofertas */}
+          <section aria-labelledby="newest-items-heading">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 id="newest-items-heading" className="text-lg font-bold text-slate-900">
+                Novidades e ofertas
+              </h2>
+              <Link
+                to="/recargas"
+                className="shrink-0 whitespace-nowrap text-xs font-semibold text-[#5A67F5] hover:underline"
+              >
+                Ver tudo
+              </Link>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {FEATURED_PACKAGES.map((pkg) => {
+                const gameInfo = games.find((g) => g.id === pkg.game);
+                const gameName = gameInfo?.name ?? pkg.detail;
+                const iconAsset = currencyIconForGame(pkg.game);
+                const added = recentlyAddedId === pkg.id;
+                const checkoutItem: CheckoutItem = {
+                  kind: "recharge",
+                  id: pkg.id,
+                  name: pkg.name,
+                  price: pkg.price,
+                  subtitle: gameName,
+                  detail: pkg.detail,
+                  gameId: pkg.game,
+                  group: pkg.group,
+                  image: iconAsset.src,
+                };
+
+                return (
+                  <article
+                    key={pkg.id}
+                    className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_6px_22px_rgba(24,35,89,0.05)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#5A67F5]/25"
                   >
-                    Comprar
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
+                    <div className="flex items-start gap-3.5">
+                      <GameThumb gameId={pkg.game} />
+                      <div className="min-w-0 flex-1 pt-0.5">
+                        <h3 className="text-[15px] font-bold leading-snug text-slate-900">
+                          {pkg.name}
+                        </h3>
+                        <p className="mt-0.5 text-xs text-slate-500">{gameName}</p>
+                        <div className="mt-1.5 flex items-center gap-1.5">
+                          <span
+                            aria-label="Avaliação 5 de 5"
+                            className="inline-flex items-center gap-0.5 text-amber-400"
+                          >
+                            {[0, 1, 2, 3, 4].map((star) => (
+                              <Star key={star} size={11} fill="currentColor" aria-hidden="true" />
+                            ))}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
+                      <span className="text-base font-extrabold text-slate-900 tabular-nums">
+                        {pkg.price}
+                      </span>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => addToCart(checkoutItem)}
+                          aria-label={`Adicionar ${pkg.name} ao carrinho`}
+                          className={`grid size-10 shrink-0 place-items-center rounded-full border transition-colors ${
+                            added
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-600"
+                              : "border-slate-200 bg-slate-50 text-slate-600 hover:border-[#5A67F5]/40 hover:text-[#5A67F5]"
+                          }`}
+                        >
+                          {added ? (
+                            <Check size={16} aria-hidden="true" />
+                          ) : (
+                            <ShoppingCart size={16} aria-hidden="true" />
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => openCheckout(checkoutItem)}
+                          className="min-h-[40px] shrink-0 whitespace-nowrap rounded-full bg-[#5A67F5] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#4956E4]"
+                        >
+                          Comprar
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        </div>
       </div>
 
-      <section
-        id="vender"
-        className="mt-8 scroll-mt-28 border-y border-border bg-surface md:scroll-mt-16"
-      >
-        <div className="mx-auto grid max-w-6xl gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[1.05fr_.95fr] lg:items-center">
-          <div className="min-w-0">
-            <p className="font-mono text-xs uppercase tracking-widest text-accent">
-              Comprar e vender contas
-            </p>
-            <h2 className="mt-3 max-w-2xl font-display text-3xl font-bold sm:text-4xl">
-              Compra e vende contas sem complicações.
-            </h2>
-            <p className="mt-4 max-w-2xl text-muted-foreground">
-              Na AlphaGamer podes comprar contas prontas a jogar e também vender a tua. Fazemos a
-              avaliação, encontramos compradores e acompanhamos a negociação para reduzir burlas e
-              tornar cada etapa mais segura.
-            </p>
-            <div className="mt-6 flex flex-wrap gap-2.5">
-              <Link
-                to="/acc"
-                className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
-              >
-                Comprar conta
-              </Link>
-              <SellAccountButton className="inline-flex h-10 items-center justify-center rounded-md border border-hero-border bg-hero-surface px-4 text-sm font-medium backdrop-blur transition-colors hover:bg-surface-2" />
-            </div>
-            <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 font-mono text-xs text-hero-muted">
-              <span>Compra protegida</span>
-              <span>Avaliação da conta</span>
-              <span>Suporte dedicado</span>
-            </div>
-          </div>
-
-          <FeaturedAccounts />
-        </div>
-      </section>
-
-      <section id="loja" className="scroll-mt-28 md:scroll-mt-16">
-        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-          <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="font-mono text-xs uppercase tracking-widest text-accent">
-                Loja AlphaGamer
-              </p>
-              <h2 className="mt-3 font-display text-3xl font-bold sm:text-4xl">
-                Compre e comece a jogar agora!
-              </h2>
-            </div>
-            <span className="font-mono text-xs text-muted-foreground">
-              Entregamos para todas as províncias e distritos
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-            {phones.slice(0, 4).map((phone) => (
-              <Link
-                key={phone.id}
-                to="/loja/$productId"
-                params={{ productId: phone.id }}
-                className="group flex flex-col overflow-hidden rounded-lg border border-border bg-surface transition-colors hover:border-primary/60"
-              >
-                <div className="relative aspect-square bg-surface-2">
-                  <ProductPhoto
-                    src={phoneCardImage(phone)}
-                    alt={`${phone.name}, telemóvel à venda`}
-                  />
-                  {phone.condition === "2mao" && (
-                    <span className="absolute right-2 top-2 rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-black">
-                      2ª mão
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-1 flex-col p-3 sm:p-4">
-                  <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-                    Smartphone
-                  </span>
-                  <h3 className="mt-2 font-display text-sm font-semibold sm:text-base">
-                    {phone.name}
-                  </h3>
-                  <p className="mt-1 font-mono text-[11px] text-muted-foreground">{phone.detail}</p>
-                  <div className="mt-auto flex items-end justify-between gap-2 pt-3 sm:gap-3 sm:pt-4">
-                    <p className="font-display text-lg font-bold sm:text-xl">{phone.price}</p>
-                    <span className="flex items-center gap-1">
-                      <LikeButton targetType="produto" targetId={phone.id} className="px-1" />
-                      <span className="inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity group-hover:opacity-90">
-                        Comprar
-                      </span>
-                    </span>
-                  </div>
-                </div>
-              </Link>
-            ))}
-          </div>
-
-          <div className="mt-7 flex flex-wrap justify-center gap-3">
-            <Link
-              to="/loja"
-              className="rounded-md border border-border bg-surface px-5 py-2.5 text-sm font-medium transition-colors hover:border-primary/60"
-            >
-              Ver mais
-            </Link>
-            <Link
-              to="/loja"
-              search={{ cond: "2mao" }}
-              className="rounded-md border border-border bg-surface px-5 py-2.5 text-sm font-medium transition-colors hover:border-primary/60"
-            >
-              2ª mão
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      <section id="sobre" className="border-t border-border bg-surface">
-        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-          <div className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-4 sm:p-5">
-            <p className="font-mono text-[10px] uppercase tracking-widest text-amber-600">
-              Aviso de identidade — lê primeiro
-            </p>
-            <p className="mt-1.5 text-sm font-semibold leading-relaxed text-foreground sm:text-base">
-              A AlphaGamer.online é uma startup nova e independente de Moçambique. Não temos
-              qualquer ligação, parceria ou afiliação com a marca portuguesa Alpha Gamer
-              (alpha-gamer.com) — são empresas completamente distintas e não pretendemos passar-nos
-              por elas.
-            </p>
-          </div>
-          <p className="mt-8 font-mono text-xs uppercase tracking-widest text-accent">
-            Sobre a AlphaGamer
-          </p>
-          <div className="mt-3 grid gap-6 lg:grid-cols-2">
-            <h2 className="font-display text-3xl font-bold sm:text-4xl">
-              Uma plataforma moçambicana feita para gamers.
-            </h2>
-            <div className="space-y-4 text-muted-foreground">
-              <p>
-                A AlphaGamer é uma plataforma moçambicana criada para tornar a compra, venda e
-                participação no universo gamer mais segura e acessível. Aqui encontras contas de
-                jogos, recargas digitais e telemóveis num único lugar, com pagamento local por
-                M-Pesa ou e-Mola.
-              </p>
-              <p>
-                Cada compra passa pela plataforma: o pagamento é confirmado pela equipa, a entrega é
-                acompanhada no chat e as negociações de contas são mediadas por pessoas reais. Sem
-                rulas, sem pagamentos "à cegas", sem surpresas.
-              </p>
-              <p>
-                A nossa prioridade é construir relações de confiança com cada jogador — suporte
-                honesto, preços claros e uma comunidade onde saberes que estás a comprar bem faz
-                parte da experiência.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section id="perguntas" className="border-t border-border">
-        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-          <p className="font-mono text-xs uppercase tracking-widest text-accent">
-            Perguntas frequentes
-          </p>
-          <h2 className="mt-3 font-display text-3xl font-bold sm:text-4xl">
-            Tudo o que precisas de saber.
-          </h2>
-          <dl className="mt-8 grid gap-4 lg:grid-cols-2">
-            {FAQ_ITEMS.map((item) => (
-              <div
-                key={item.question}
-                className="rounded-xl border border-border bg-background p-5"
-              >
-                <dt className="font-display text-base font-semibold leading-snug">
-                  {item.question}
-                </dt>
-                <dd className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                  {item.answer}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      </section>
-    </>
+      <CartDialog
+        open={cartOpen}
+        onOpenChange={setCartOpen}
+        cart={cart}
+        cartCount={cartCount}
+        cartTotal={cartTotal}
+        onUpdateQty={updateCartQty}
+        onRemove={removeFromCart}
+        onClear={clearCart}
+      />
+    </div>
   );
 }

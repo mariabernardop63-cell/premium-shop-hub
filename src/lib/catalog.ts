@@ -1,8 +1,6 @@
 import { Coins, Crown, Gem, Gift, LayoutGrid, Trophy } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
-const commons = (file: string) => `https://commons.wikimedia.org/wiki/Special:FilePath/${file}`;
-
 export const WHATSAPP_NUMBER = "258835030915";
 
 export const whatsappLink = (message?: string) =>
@@ -40,25 +38,39 @@ export const games: Game[] = [
   {
     id: "efootball",
     name: "eFootball IOS",
-    logo: "https://upload.wikimedia.org/wikipedia/commons/e/ee/EFootball_logo.svg",
+    logo: "/logos/efootball.svg",
     logoClass: "h-9 brightness-0 invert",
     icon: Trophy,
   },
   {
     id: "pubg",
     name: "PUBG Mobile",
-    logo: "https://upload.wikimedia.org/wikipedia/commons/2/27/PUBG_Mobile_simple_logo_black.svg",
+    logo: "/logos/pubg.svg",
     logoClass: "h-8 brightness-0 invert",
     icon: Coins,
   },
   {
     id: "roblox",
     name: "Roblox",
-    logo: "https://upload.wikimedia.org/wikipedia/commons/4/4b/Roblox_Logo_2022.svg",
+    logo: "/logos/roblox.svg",
     logoClass: "h-7 brightness-0 invert",
-    chipLogo: commons("Roblox_player_icon_black.svg"),
+    chipLogo: "/logos/roblox-icon.svg",
     chipLogoClass: "h-6 brightness-0 invert",
     icon: Gift,
+  },
+  {
+    id: "codm",
+    name: "Call of Duty",
+    logo: "/logos/cod.svg",
+    logoClass: "h-7 brightness-0 invert",
+    icon: Coins,
+  },
+  {
+    id: "fortnite",
+    name: "Fortnite",
+    logo: "/logos/fortnite.svg",
+    logoClass: "h-7 brightness-0 invert",
+    icon: Crown,
   },
 ];
 
@@ -514,6 +526,78 @@ export const packages: Pkg[] = [
     detail: "gift card · entrega rápida",
     price: "13.730 MT",
     icon: Gift,
+  },
+  {
+    id: "codm-80",
+    game: "codm",
+    name: "80 CP",
+    group: "Recargas",
+    detail: "COD Points · entrega rápida",
+    price: "110 MT",
+    icon: Coins,
+  },
+  {
+    id: "codm-420",
+    game: "codm",
+    name: "420 CP",
+    group: "Recargas",
+    detail: "COD Points · entrega rápida",
+    price: "495 MT",
+    icon: Coins,
+  },
+  {
+    id: "codm-880",
+    game: "codm",
+    name: "880 CP",
+    group: "Recargas",
+    detail: "COD Points · entrega rápida",
+    price: "980 MT",
+    icon: Coins,
+  },
+  {
+    id: "codm-2400",
+    game: "codm",
+    name: "2.400 CP",
+    group: "Recargas",
+    detail: "COD Points · entrega rápida",
+    price: "2.450 MT",
+    icon: Coins,
+  },
+  {
+    id: "fn-1000",
+    game: "fortnite",
+    name: "1.000 V-Bucks",
+    group: "Recargas",
+    detail: "V-Bucks · entrega rápida",
+    price: "580 MT",
+    icon: Crown,
+  },
+  {
+    id: "fn-2800",
+    game: "fortnite",
+    name: "2.800 V-Bucks",
+    group: "Recargas",
+    detail: "V-Bucks · entrega rápida",
+    price: "1.490 MT",
+    icon: Crown,
+  },
+  {
+    id: "fn-5000",
+    game: "fortnite",
+    name: "5.000 V-Bucks",
+    group: "Recargas",
+    detail: "V-Bucks · entrega rápida",
+    price: "2.450 MT",
+    icon: Crown,
+  },
+  {
+    id: "fn-13500",
+    game: "fortnite",
+    name: "13.500 V-Bucks",
+    group: "Recargas",
+    detail: "V-Bucks · entrega rápida",
+    price: "5.750 MT",
+    icon: Crown,
   },
 ];
 

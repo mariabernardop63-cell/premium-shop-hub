@@ -138,7 +138,7 @@ function ProductDetails() {
 
   return (
     <>
-      <div className="mx-auto w-full max-w-6xl px-4 py-8 pb-32 sm:px-6 sm:py-10 sm:pb-28">
+      <div className="mx-auto w-full max-w-[1440px] px-4 py-8 pb-32 sm:px-6 sm:py-10 sm:pb-28 lg:px-10 xl:px-12">
         <Link
           to="/loja"
           className="inline-flex items-center gap-1.5 font-mono text-xs text-muted-foreground transition-colors hover:text-foreground"

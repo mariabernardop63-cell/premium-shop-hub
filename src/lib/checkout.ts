@@ -15,15 +15,18 @@ export type CheckoutItem = {
   /** Só recargas. */
   gameId?: string;
   group?: string;
+  qty?: number;
 };
 
-export type PayMethod = "mpesa" | "emola";
+export type PayMethod = "mpesa" | "emola" | "mkesh";
 
-export const PAYMENT_NUMBER = "+258 888 888 888";
-export const PAYMENT_HOLDER = "YINA JOAO";
+export const PAYMENT_NUMBER = "+258 86 678 9512";
+export const PAYMENT_HOLDER = "AlphaGamer";
+export const SUPPORT_WHATSAPP_DIGITS = "258866789512";
+export const SUPPORT_WHATSAPP_DISPLAY = "86 678 9512";
 
 export const PRODUCT_LEAD_TIME = "2 a 3 dias úteis";
-export const RECHARGE_LEAD_TIME = "10 a 15 minutos";
+export const RECHARGE_LEAD_TIME = "5 a 30 minutos";
 
 export function leadTime(kind: CheckoutKind): string {
   return kind === "product" ? PRODUCT_LEAD_TIME : RECHARGE_LEAD_TIME;
@@ -49,11 +52,21 @@ export function orderTimestamp(): string {
 }
 
 export function methodLabel(method: PayMethod): string {
-  return method === "mpesa" ? "M-Pesa" : "e-Mola";
+  if (method === "mpesa") return "M-Pesa";
+  if (method === "emola") return "e-Mola";
+  return "mKesh";
+}
+
+export function methodOperator(method: PayMethod): string {
+  if (method === "mpesa") return "Vodacom · 84 / 85";
+  if (method === "emola") return "Movitel · 86 / 87";
+  return "Tmcel · 82 / 83";
 }
 
 export function methodLogo(method: PayMethod): string {
-  return method === "mpesa" ? "/payments/mpesa.jpg" : "/payments/emola.jpg";
+  if (method === "mpesa") return "/payments/mpesa.jpg";
+  if (method === "emola") return "/payments/emola.jpg";
+  return "/payments/mkesh.svg";
 }
 
 export { formatMT };

@@ -67,6 +67,7 @@
   --color-hero-overlay: var(--hero-overlay);
   --font-display: "Space Grotesk", sans-serif;
   --font-body: "Inter", sans-serif;
+  --font-welcome: "Plus Jakarta Sans", sans-serif;
   --font-mono: "JetBrains Mono", monospace;
   --animate-rise: rise 0.6s cubic-bezier(0.32, 0.72, 0, 1) both;
 }
@@ -164,8 +165,8 @@
   }
 
   body {
-    background-color: var(--color-background);
-    color: var(--color-foreground);
+    background-color: #f6f7fc;
+    color: #0f172a;
     font-family: var(--font-body);
     letter-spacing: 0;
     overflow-x: hidden;
@@ -706,14 +707,29 @@
 }
 
 .ag-shimmer {
+  background-color: #e9ecf6;
   background-image: linear-gradient(
     90deg,
-    var(--surface) 0%,
-    var(--surface-2) 50%,
-    var(--surface) 100%
+    #e9ecf6 0%,
+    #f5f7fd 45%,
+    #ffffff 50%,
+    #f5f7fd 55%,
+    #e9ecf6 100%
   );
   background-size: 200% 100%;
-  animation: ag-shimmer 1.5s linear infinite;
+  animation: ag-shimmer 1.35s ease-in-out infinite;
+}
+
+.ag-shimmer-hero {
+  background-color: rgba(255, 255, 255, 0.18);
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.34) 50%,
+    rgba(255, 255, 255, 0.16) 100%
+  );
+  background-size: 200% 100%;
+  animation: ag-shimmer 1.35s ease-in-out infinite;
 }
 
 /* Barra de arranque: existe já no HTML puro, antes de o JS da app carregar,
@@ -726,7 +742,7 @@
   right: 0;
   height: 2px;
   z-index: 100;
-  background: var(--primary);
+  background: linear-gradient(90deg, #5a67f5, #8c96ff);
   transform-origin: 0 50%;
   transform: scaleX(0);
   animation:
@@ -742,21 +758,18 @@
   }
 }
 
-/* Esqueleto de arranque: um clique dado antes de o React hidratar é
-   interrompido pelo script inline (para não recarregar a página). Até o
-   router entrar, este bloco pinta já o esqueleto da página pedida — assim o
-   utilizador vê de imediato "estou a ir para outra tela", e nunca fica preso
-   na tela antiga só com a barra no topo. */
+/* Esqueleto claro de arranque: cobre a tela com estética clara e limpa até a
+   rota hidratar ou mudar, sem fundo preto. */
 .ag-boot-skeleton {
   position: fixed;
-  top: var(--ag-header-h, 4rem);
+  top: 0;
   bottom: 0;
   left: 0;
   right: 0;
   z-index: 30;
   display: none;
   overflow: hidden;
-  background: var(--background);
+  background: #f6f7fc;
   pointer-events: none;
 }
 
@@ -764,30 +777,65 @@
   display: block;
 }
 
-/* Esqueleto da troca de ecrãs: camada fixa e opaca por cima do conteúdo.
-   Mantém-se <main> montado por baixo, pelo que o rodapé nunca salta — era isso
-   que fazia o ecrã tremer ao abrir um detalhe ou ao mudar de separador no topo.
-   `pointer-events: none` para nenhum botão ficar bloqueado enquanto carrega. */
+.ag-boot-skeleton .ag-boot-pane {
+  display: none;
+}
+
+.ag-boot-skeleton[data-boot-view="home"] .ag-boot-pane[data-pane="home"],
+.ag-boot-skeleton[data-boot-view="loja"] .ag-boot-pane[data-pane="loja"],
+.ag-boot-skeleton[data-boot-view="conta"] .ag-boot-pane[data-pane="conta"],
+.ag-boot-skeleton[data-boot-view="auth"] .ag-boot-pane[data-pane="auth"],
+.ag-boot-skeleton[data-boot-view="ganhar"] .ag-boot-pane[data-pane="ganhar"],
+.ag-boot-skeleton[data-boot-view="catalog"] .ag-boot-pane[data-pane="catalog"] {
+  display: grid;
+}
+
+.ag-boot-skeleton[data-boot-view="loja"] .ag-boot-search,
+.ag-boot-skeleton[data-boot-view="conta"] .ag-boot-search,
+.ag-boot-skeleton[data-boot-view="auth"] .ag-boot-search,
+.ag-boot-skeleton[data-boot-view="ganhar"] .ag-boot-search {
+  display: none;
+}
+
+/* Esqueleto claro da troca de ecrãs: camada fixa e opaca por cima do conteúdo.
+   Mantém-se <main> montado por baixo, pelo que o rodapé nunca salta. */
 .ag-route-overlay {
   position: fixed;
-  top: var(--ag-header-h, 4rem);
+  top: var(--ag-header-h, 0px);
   bottom: 0;
   left: 0;
   right: 0;
   z-index: 30;
   overflow: hidden;
-  background: var(--background);
+  background: #f6f7fc;
   pointer-events: none;
 }
 
-.ag-boot-skeleton-inner {
-  margin: 0 auto;
-  max-width: 72rem;
-  padding: 2rem 1rem;
+/* Tema executivo claro e profissional exclusivo do painel de administração. */
+.ag-admin-light {
+  --background: oklch(0.976 0.006 264);
+  --foreground: oklch(0.2 0.03 264);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.2 0.03 264);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.2 0.03 264);
+  --primary: oklch(0.555 0.21 268);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.955 0.01 264);
+  --secondary-foreground: oklch(0.22 0.03 264);
+  --muted: oklch(0.955 0.009 264);
+  --muted-foreground: oklch(0.49 0.028 264);
+  --accent: oklch(0.555 0.21 268);
+  --accent-foreground: oklch(1 0 0);
+  --destructive: oklch(0.56 0.22 25);
+  --destructive-foreground: oklch(1 0 0);
+  --border: oklch(0.915 0.011 264);
+  --input: oklch(0.89 0.013 264);
+  --ring: oklch(0.555 0.21 268);
+  --surface: oklch(1 0 0);
+  --surface-2: oklch(0.958 0.009 264);
+  color: var(--foreground);
+  background-color: var(--background);
+  color-scheme: light;
 }
 
-@media (min-width: 640px) {
-  .ag-boot-skeleton-inner {
-    padding: 2.5rem 1.5rem;
-  }
-}

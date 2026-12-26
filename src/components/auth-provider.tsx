@@ -39,6 +39,12 @@ type AuthContextValue = {
   loading: boolean;
   signUp: (input: { name: string; email: string; password: string }) => Promise<AuthResult>;
   signIn: (input: { email: string; password: string }) => Promise<AuthResult>;
+  signInWithGoogle: (redirectPath?: string) => Promise<AuthResult>;
+  verifySignupOtp: (input: { email: string; token: string }) => Promise<AuthResult>;
+  resendSignupOtp: (email: string) => Promise<AuthResult>;
+  sendPasswordReset: (email: string) => Promise<AuthResult>;
+  verifyRecoveryOtp: (input: { email: string; token: string }) => Promise<AuthResult>;
+  updatePassword: (password: string) => Promise<AuthResult>;
   updateProfile: (patch: {
     full_name?: string;
     phone?: string;
@@ -72,14 +78,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .order("created_at", { ascending: false })
         .limit(20),
     ]);
-    if (profileResult.error === null) setProfile((profileResult.data as ProfileRow) ?? null);
+    let activeProfile = (profileResult.data as ProfileRow | null) ?? null;
+    if (profileResult.error === null && !activeProfile) {
+      const metaName =
+        (nextUser.user_metadata?.["full_name"] as string | undefined) ??
+        (nextUser.user_metadata?.["name"] as string | undefined) ??
+        null;
+      const metaAvatar =
+        (nextUser.user_metadata?.["avatar_url"] as string | undefined) ??
+        (nextUser.user_metadata?.["picture"] as string | undefined) ??
+        null;
+      const { data: created } = await supabase
+        .from("profiles")
+        .upsert(
+          {
+            id: nextUser.id,
+            full_name: metaName,
+            avatar_url: metaAvatar,
+            email: nextUser.email ?? null,
+          },
+          { onConflict: "id" },
+        )
+        .select("*")
+        .maybeSingle();
+      if (created) activeProfile = created as ProfileRow;
+    }
+
+    if (profileResult.error === null) setProfile(activeProfile);
     if (ordersResult.error === null) setOrders((ordersResult.data as OrderRow[]) ?? []);
 
     // Campanha de convites: se este dispositivo abriu um link /?ref=CODIGO,
-    // reclama o convite assim que a sessão e o perfil existirem. A chave só
-    // desaparece quando o Supabase confirma (código inválido também limpa,
-    // porque a função devolve sem erro).
-    if (profileResult.data) {
+    // reclama o convite assim que a sessão e o perfil existirem.
+    if (activeProfile) {
       try {
         const pending = window.localStorage.getItem("ag-ref");
         if (pending) {
@@ -223,6 +253,75 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           });
           if (error) return { ok: false, error: authErrorMessage(error) };
           await loadAccount(data.user);
+          return { ok: true };
+        }),
+      signInWithGoogle: (redirectPath = "/conta") =>
+        guard(async () => {
+          const target = `${window.location.origin}${redirectPath.startsWith("/") ? redirectPath : "/conta"}`;
+          const { error } = await supabase.auth.signInWithOAuth({
+            provider: "google",
+            options: {
+              redirectTo: target,
+              queryParams: { prompt: "select_account" },
+            },
+          });
+          if (error) return { ok: false, error: authErrorMessage(error) };
+          return { ok: true };
+        }),
+      verifySignupOtp: ({ email, token }) =>
+        guard(async () => {
+          const { data, error } = await supabase.auth.verifyOtp({
+            email: email.trim(),
+            token: token.trim(),
+            type: "signup",
+          });
+          if (error) return { ok: false, error: authErrorMessage(error) };
+          if (data.user) {
+            await loadAccount(data.user);
+            return { ok: true };
+          }
+          return {
+            ok: false,
+            error: "Não foi possível confirmar o código. Verifique e tente novamente.",
+          };
+        }),
+      resendSignupOtp: (email) =>
+        guard(async () => {
+          const { error } = await supabase.auth.resend({
+            type: "signup",
+            email: email.trim(),
+          });
+          if (error) return { ok: false, error: authErrorMessage(error) };
+          return { ok: true };
+        }),
+      sendPasswordReset: (email) =>
+        guard(async () => {
+          const redirectTo = `${window.location.origin}/recuperar-palavra-passe`;
+          const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+          if (error) return { ok: false, error: authErrorMessage(error) };
+          return { ok: true };
+        }),
+      verifyRecoveryOtp: ({ email, token }) =>
+        guard(async () => {
+          const { data, error } = await supabase.auth.verifyOtp({
+            email: email.trim(),
+            token: token.trim(),
+            type: "recovery",
+          });
+          if (error) return { ok: false, error: authErrorMessage(error) };
+          if (data.user) {
+            await loadAccount(data.user);
+            return { ok: true };
+          }
+          return {
+            ok: false,
+            error: "Não foi possível validar o código de recuperação. Verifique e tente novamente.",
+          };
+        }),
+      updatePassword: (password) =>
+        guard(async () => {
+          const { error } = await supabase.auth.updateUser({ password });
+          if (error) return { ok: false, error: authErrorMessage(error) };
           return { ok: true };
         }),
       async updateProfile(patch) {

@@ -6,15 +6,21 @@ const BAR_MS = 520;
  * Espera antes de revelar o esqueleto.
  *
  * Uma troca de ecrã típica resolve-se em ~15-30 ms (os módulos já estão em
- * memória). Esperar aqui significa que a maioria das navegações nunca chega a
- * mostrar esqueleto — e sem esqueleto não há troca de conteúdo a meio do
- * caminho, que era exactamente o que fazia o rodapé saltar e a tela tremer.
+ * memória). Esperar aqui significa que navegações instantâneas nunca piscam
+ * esqueleto.
  */
-const SKELETON_DELAY_MS = 200;
+const SKELETON_DELAY_MS = 160;
 /** Mínimo de exposição: evita piscar quando a rota atrasa só uns milissegundos. */
-const SKELETON_MIN_MS = 160;
-/** Tecto absoluto: o esqueleto nunca fica no ecrã mais de 1,5 s. */
-const SKELETON_MAX_MS = 1500;
+const SKELETON_MIN_MS = 180;
+/**
+ * Tecto absoluto de segurança apenas para falhas reais de rede/erro:
+ * em navegação normal o esqueleto só sai quando a rota de destino renderizar.
+ */
+const SKELETON_MAX_MS = 15_000;
+
+function normalizePath(path: string): string {
+  return path.replace(/\/+$/, "") || "/";
+}
 
 export function usePageTransition() {
   const router = useRouter();
@@ -28,6 +34,7 @@ export function usePageTransition() {
   const showTimer = useRef<number | undefined>(undefined);
   const hideTimer = useRef<number | undefined>(undefined);
   const capTimer = useRef<number | undefined>(undefined);
+  const resolveRaf = useRef<number | undefined>(undefined);
   const skeletonAt = useRef(0);
   const visible = useRef(false);
   const booted = useRef(false);
@@ -44,6 +51,10 @@ export function usePageTransition() {
     window.clearTimeout(showTimer.current);
     window.clearTimeout(hideTimer.current);
     window.clearTimeout(capTimer.current);
+    if (resolveRaf.current !== undefined) {
+      window.cancelAnimationFrame(resolveRaf.current);
+      resolveRaf.current = undefined;
+    }
     if (!visible.current) return;
     visible.current = false;
     setSkeleton(false);
@@ -51,13 +62,17 @@ export function usePageTransition() {
 
   const showSkeleton = useCallback(
     (to: string) => {
-      if (visible.current) return;
-      visible.current = true;
-      target.current = to;
-      setSkeletonPath(to);
-      skeletonAt.current = Date.now();
-      setSkeleton(true);
+      const normalized = normalizePath(to);
+      target.current = normalized;
+      setSkeletonPath(normalized);
+      window.clearTimeout(capTimer.current);
       capTimer.current = window.setTimeout(hideSkeleton, SKELETON_MAX_MS);
+
+      if (!visible.current) {
+        visible.current = true;
+        skeletonAt.current = Date.now();
+        setSkeleton(true);
+      }
     },
     [hideSkeleton],
   );
@@ -75,45 +90,66 @@ export function usePageTransition() {
       if (!event.pathChanged) return;
       runBar();
 
-      // Subir ao topo ANTES de o conteúdo novo entrar. O router só repõe o
-      // scroll depois de renderizar (evento `onRendered`), e nesse intervalo o
-      // documento já tinha encolhido — o browser restringia o scroll de 2006 px
-      // para 429 px e a tela dava um salto antes de ir para o zero. Assim a
-      // troca acontece sempre com os dois ecrãs no topo, num só movimento.
-      // Navegações para trás (índice do histórico a diminuir) ficam de fora:
-      // aí é o scroll antigo que tem de ser restaurado.
+      // Subir ao topo ANTES de o conteúdo novo entrar para que a troca
+      // aconteça sem saltos de scroll. Em navegação "voltar", preserva o scroll.
       const fromIndex = event.fromLocation?.state?.__TSR_index;
       const toIndex = event.toLocation.state?.__TSR_index;
       const isPush = fromIndex === undefined || toIndex > fromIndex;
       if (isPush && window.scrollY > 0) window.scrollTo({ top: 0, left: 0 });
 
-      const to = event.toLocation.pathname;
+      const to = normalizePath(event.toLocation.pathname);
       target.current = to;
       window.clearTimeout(showTimer.current);
-      // Revela só se a navegação ainda estiver mesmo a decorrer quando o
-      // temporizador disparar: quando já terminou (ou foi cancelada) o router
-      // deixou de estar "pending" — e o esqueleto nunca chega a aparecer.
+      window.clearTimeout(hideTimer.current);
+      if (resolveRaf.current !== undefined) {
+        window.cancelAnimationFrame(resolveRaf.current);
+        resolveRaf.current = undefined;
+      }
+
+      // Se o esqueleto já estiver visível, troca imediatamente para o desenho
+      // da nova rota de destino em vez de mostrar detalhes da rota anterior.
+      if (visible.current) {
+        showSkeleton(to);
+        return;
+      }
+
       showTimer.current = window.setTimeout(() => {
-        // Outra navegação chegou entretanto, ou esta já terminou/cancelou-se.
         if (target.current !== to || router.state.status !== "pending") return;
         showSkeleton(to);
       }, SKELETON_DELAY_MS);
     });
 
-    // `onBeforeNavigate` e a mudança de `location` acontecem no arranque da
-    // navegação, muito antes do componente novo montar — esconder nesse ponto
-    // matava o temporizador do esqueleto antes de ele chegar a disparar.
-    // `onRendered` é o momento exacto em que o conteúdo do destino já existe.
     const unsubRendered = router.subscribe("onRendered", (event) => {
-      if (!event.pathChanged || event.toLocation.pathname !== target.current) return;
+      const renderedPath = normalizePath(event.toLocation.pathname);
+      if (renderedPath !== target.current) return;
       scheduleHide();
-      if (booted.current) runBar();
+      if (booted.current && event.pathChanged) runBar();
       booted.current = true;
+    });
+
+    // Segurança adicional: quando a rota fica "idle" no destino exacto,
+    // aguarda dois frames de pintura para garantir que o ecrã novo já apareceu.
+    const unsubResolved = router.subscribe("onResolved", () => {
+      const currentPath = normalizePath(router.state.location.pathname);
+      if (currentPath !== target.current || router.state.status !== "idle") return;
+      if (resolveRaf.current !== undefined) window.cancelAnimationFrame(resolveRaf.current);
+      resolveRaf.current = window.requestAnimationFrame(() => {
+        resolveRaf.current = window.requestAnimationFrame(() => {
+          resolveRaf.current = undefined;
+          if (
+            normalizePath(router.state.location.pathname) === target.current &&
+            router.state.status === "idle"
+          ) {
+            scheduleHide();
+          }
+        });
+      });
     });
 
     return () => {
       unsubBefore();
       unsubRendered();
+      unsubResolved();
     };
   }, [router, runBar, showSkeleton, scheduleHide]);
 
@@ -125,6 +161,7 @@ export function usePageTransition() {
       window.clearTimeout(showTimer.current);
       window.clearTimeout(hideTimer.current);
       window.clearTimeout(capTimer.current);
+      if (resolveRaf.current !== undefined) window.cancelAnimationFrame(resolveRaf.current);
     };
   }, [runBar]);
 

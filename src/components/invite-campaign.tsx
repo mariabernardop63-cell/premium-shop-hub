@@ -173,34 +173,34 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
 
   return (
     <section
-      aria-label="Campanha de convites"
+      aria-label="Programa de indicações"
       className="space-y-3 rounded-xl border border-border bg-background p-4"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest text-accent">
-            <Gift size={12} aria-hidden="true" /> Campanha de convites
+            <Gift size={12} aria-hidden="true" /> Programa de indicações
           </p>
           <h3 className="mt-1 font-display text-sm font-bold leading-snug">
-            Convida {TARGET} pessoas e ganha {REWARD}
+            Convide {TARGET} amigos e receba {REWARD}
           </h3>
         </div>
         {pendingClaim ? (
           <span className="shrink-0 rounded-full bg-amber-400/12 px-2.5 py-1 font-mono text-[10px] uppercase text-amber-600">
-            pendente
+            em validação
           </span>
         ) : complete ? (
           <span className="shrink-0 rounded-full bg-[#0f9d58]/12 px-2.5 py-1 font-mono text-[10px] uppercase text-[#0f9d58]">
-            missão completa
+            objetivo concluído
           </span>
         ) : null}
       </div>
 
       <div>
         <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>{loading ? "A carregar…" : `${qualified} de ${TARGET} recargas pagas`}</span>
+          <span>{loading ? "A carregar…" : `${qualified} de ${TARGET} recargas validadas`}</span>
           <span>
-            {invited} {invited === 1 ? "pessoa convidada" : "pessoas convidadas"}
+            {invited} {invited === 1 ? "amigo registado" : "amigos registados"}
           </span>
         </div>
         <div
@@ -209,7 +209,7 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
           aria-valuemin={0}
           aria-valuemax={TARGET}
           aria-valuenow={qualified}
-          aria-label="Progresso da campanha de convites"
+          aria-label="Progresso do programa de indicações"
         >
           <div
             className="h-full rounded-full bg-primary transition-all"
@@ -223,9 +223,9 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
           id="invite-link"
           readOnly
           value={link}
-          aria-label="Link de convite"
+          aria-label="Link exclusivo de indicação"
           onFocus={(event) => event.target.select()}
-          placeholder={loading ? "A gerar o teu link…" : "—"}
+          placeholder={loading ? "A gerar o seu link…" : "—"}
           className="h-9 min-w-0 flex-1 rounded-md border border-border bg-surface px-2.5 font-mono text-xs text-muted-foreground outline-none"
         />
         <button
@@ -235,22 +235,22 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
           className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
         >
           {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-          {copied ? "Copiado" : "Copiar"}
+          {copied ? "Copiado" : "Copiar link"}
         </button>
       </div>
 
       <ol className="space-y-1.5 rounded-lg border border-border bg-surface p-3 text-xs leading-relaxed text-muted-foreground">
         <li>
-          <span className="font-semibold text-foreground">1.</span> Partilha o teu link com {TARGET}{" "}
-          pessoas.
+          <span className="font-semibold text-foreground">1.</span> Partilhe o seu link exclusivo
+          com {TARGET} amigos.
         </li>
         <li>
-          <span className="font-semibold text-foreground">2.</span> Cada pessoa cria conta na
-          AlphaGamer pelo link.
+          <span className="font-semibold text-foreground">2.</span> Cada amigo cria uma conta na
+          AlphaGamer através do link partilhado.
         </li>
         <li>
-          <span className="font-semibold text-foreground">3.</span> As {TARGET} fazem uma recarga e
-          ela é aprovada pela equipa — pendentes e recusadas não contam — e ganhas {REWARD}.
+          <span className="font-semibold text-foreground">3.</span> Assim que os {TARGET} convidados
+          concluírem uma recarga aprovada pela nossa equipa, poderá resgatar {REWARD}.
         </li>
       </ol>
 
@@ -258,9 +258,9 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
         <div className="flex items-start gap-2 rounded-lg border border-amber-400/40 bg-amber-400/10 p-3 text-xs leading-relaxed text-amber-600">
           <Clock size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span>
-            <strong>Pedido enviado — pendente.</strong> A equipa recebeu o teu pedido
-            {pendingClaim.game_id ? ` (ID ${pendingClaim.game_id})` : ""} e vai entregar o prémio em
-            breve. Quando for marcado como pago, o progresso reinicia para um novo ciclo.
+            <strong>Pedido em análise.</strong> A nossa equipa recebeu o seu pedido
+            {pendingClaim.game_id ? ` (ID ${pendingClaim.game_id})` : ""} e irá efetuar a entrega em
+            breve. Após a conclusão, inicia automaticamente um novo ciclo.
           </span>
         </div>
       )}
@@ -269,8 +269,8 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
         <div className="flex items-start gap-2 rounded-lg border border-[#0f9d58]/30 bg-[#0f9d58]/10 p-3 text-xs leading-relaxed text-[#0f9d58]">
           <Sparkles size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span>
-            <strong>Prémio entregue — concluído!</strong> O progresso já reiniciou: convida {TARGET}{" "}
-            pessoas de novo e ganha {REWARD} outra vez.
+            <strong>Recompensa entregue.</strong> O ciclo foi reiniciado: convide mais {TARGET}{" "}
+            amigos e receba novamente {REWARD}.
           </span>
         </div>
       )}
@@ -279,8 +279,8 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
         <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs leading-relaxed text-destructive">
           <Clock size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span>
-            <strong>Pedido recusado.</strong> A equipa não pôde entregar este prémio. Se continuares
-            com dúvidas, fala com o suporte — e podes submeter um novo pedido.
+            <strong>Pedido recusado.</strong> Não foi possível validar este resgate. Em caso de
+            dúvida, contacte o nosso suporte através do chat.
           </span>
         </div>
       )}
@@ -289,7 +289,7 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
         <div className="flex flex-col items-start gap-3 rounded-lg border border-[#0f9d58]/40 bg-[#0f9d58]/12 p-3.5">
           <p className="flex items-center gap-2 text-xs font-semibold leading-relaxed text-[#0f9d58]">
             <CheckCircle2 size={15} className="shrink-0" aria-hidden="true" />
-            Missão completa — {qualified} de {TARGET} recargas pagas!
+            Objetivo concluído — {qualified} de {TARGET} recargas validadas.
           </p>
           <button
             type="button"
@@ -299,7 +299,7 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
             }}
             className="inline-flex items-center gap-1.5 rounded-md bg-[#0f9d58] px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90"
           >
-            <Send size={13} aria-hidden="true" /> Reivindicar prémio
+            <Send size={13} aria-hidden="true" /> Resgatar recompensa
           </button>
         </div>
       )}
@@ -312,10 +312,10 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
           }}
           className="space-y-2.5 rounded-lg border border-primary/40 bg-primary/6 p-3.5"
         >
-          <p className="text-xs font-semibold">Dados para a entrega do prémio</p>
+          <p className="text-xs font-semibold">Dados para entrega da recompensa</p>
           <div>
             <label htmlFor="claim-game-id" className="mb-1 block text-[11px] text-muted-foreground">
-              ID do jogo (Free Fire)
+              ID da conta (Free Fire)
             </label>
             <input
               id="claim-game-id"
@@ -331,7 +331,7 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
               htmlFor="claim-whatsapp"
               className="mb-1 block text-[11px] text-muted-foreground"
             >
-              WhatsApp para contacto
+              Contacto WhatsApp
             </label>
             <input
               id="claim-whatsapp"
@@ -354,7 +354,7 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
               ) : (
                 <Send size={13} aria-hidden="true" />
               )}
-              {sending ? "A enviar…" : "Submeter"}
+              {sending ? "A enviar…" : "Confirmar pedido"}
             </button>
             <button
               type="button"

@@ -1,17 +1,19 @@
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   Compass,
+  ExternalLink,
   Gamepad2,
+  Headphones,
   Home,
   Mail,
   MapPin,
-  MessageCircle,
   Phone,
+  ShieldCheck,
   ShoppingBag,
+  Zap,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/components/auth-provider";
-import { AuthScreen } from "@/components/auth-screen";
 import { WhatsAppIcon } from "@/components/brand-icons";
 import { ChromeContext, type AuthMode } from "@/components/chrome-context";
 import { Checkout } from "@/components/checkout";
@@ -20,6 +22,7 @@ import { GroupChat } from "@/components/group-chat";
 import { ProfileModal } from "@/components/profile-modal";
 import { RouteSkeleton } from "@/components/route-skeleton";
 import { SupportChat } from "@/components/support-chat";
+import { GamesIcon, HomeMinimalIcon, StoreIcon, UserAccountIcon } from "@/components/welcome-icons";
 import { usePageTransition } from "@/hooks/use-page-transition";
 import { avatarColorFor } from "@/lib/avatar";
 import type { CheckoutItem } from "@/lib/checkout";
@@ -27,23 +30,27 @@ import { fetchSiteSettings } from "@/lib/db";
 
 const NAV_ITEMS = [
   { to: "/", label: "Home", icon: Home },
-  { to: "/explorar", label: "Explorar", icon: Compass },
-  { to: "/acc", label: "ACC", icon: Gamepad2 },
+  { to: "/jogos", label: "Jogos", icon: Gamepad2 },
   { to: "/loja", label: "Loja", icon: ShoppingBag },
+  { to: "/conta", label: "Minha Conta", icon: Compass },
 ];
 
 const SUPPORT_EMAIL = "suporte@alphagamer.co.mz";
 
-function Brand() {
+function Brand({ darkText = false }: { darkText?: boolean }) {
   return (
     <span className="flex min-w-0 items-center gap-2.5">
       <img
-        src="/alphagamer-logo-light.png"
+        src={darkText ? "/alphagamer-logo.png" : "/alphagamer-logo-light.png"}
         alt=""
         aria-hidden="true"
-        className="size-10 shrink-0 object-contain"
+        className="size-8 shrink-0 object-contain"
       />
-      <span className="flex flex-col font-display text-[15px] font-bold uppercase leading-[0.9] sm:block sm:text-lg">
+      <span
+        className={`flex flex-col font-display text-[15px] font-bold uppercase leading-[0.9] sm:block sm:text-lg ${
+          darkText ? "text-slate-900" : ""
+        }`}
+      >
         <span>Alpha</span>
         <span className="text-primary">Gamer</span>
       </span>
@@ -93,19 +100,36 @@ export function SiteChrome({ children }: { children: ReactNode }) {
   const [groupOpen, setGroupOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutItem, setCheckoutItem] = useState<CheckoutItem | null>(null);
-  const [authOpen, setAuthOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<AuthMode>("signin");
   const [profileOpen, setProfileOpen] = useState(false);
   const [buyBar, setBuyBar] = useState(false);
-  const pendingAction = useRef<(() => void) | null>(null);
   const headerRef = useRef<HTMLElement>(null);
   const location = useLocation();
+  const navigate = useNavigate();
+  const isHome = location.pathname === "/";
+  const isLightPage =
+    isHome ||
+    location.pathname === "/loja" ||
+    location.pathname === "/loja/" ||
+    location.pathname.startsWith("/jogos") ||
+    location.pathname.startsWith("/recargas") ||
+    location.pathname.startsWith("/gift-cards") ||
+    location.pathname.startsWith("/plataformas") ||
+    location.pathname.startsWith("/ganhar") ||
+    location.pathname.startsWith("/explorar") ||
+    location.pathname.startsWith("/conta") ||
+    location.pathname.startsWith("/criar-conta") ||
+    location.pathname.startsWith("/entrar") ||
+    location.pathname.startsWith("/recuperar-palavra-passe");
   const { bar, skeleton, skeletonPath, runId } = usePageTransition();
 
   // Expõe a altura real do cabeçalho (muda entre mobile e desktop) para que o
   // esqueleto de arranque e o da troca de ecrã comecem mesmo por baixo dele,
   // sem ficarem escondidos atrás da barra fixa.
   useEffect(() => {
+    if (isLightPage) {
+      document.documentElement.style.setProperty("--ag-header-h", "0px");
+      return;
+    }
     const el = headerRef.current;
     if (!el) return;
     const update = () =>
@@ -114,28 +138,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
-
-  // No topo da home, em ecrãs estreitos, o botão flutuante de chat caía mesmo
-  // por cima do "Comprar" do hero — o CTA principal ficava tapado. Ele some
-  // enquanto o visitante está no topo e aparece assim que desce.
-  const [fabHidden, setFabHidden] = useState(false);
-
-  useEffect(() => {
-    const update = () =>
-      setFabHidden(
-        location.pathname === "/" &&
-          window.matchMedia("(max-width: 767px)").matches &&
-          window.scrollY < 400,
-      );
-    update();
-    window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
-    return () => {
-      window.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
-    };
-  }, [location.pathname]);
+  }, [isLightPage]);
 
   const [navScrolled, setNavScrolled] = useState(false);
   // Contactos e horário do rodapé — o admin edita em Painel → Site.
@@ -189,9 +192,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
   }, [location.pathname]);
 
   const startAuth = (mode: AuthMode = "signin") => {
-    pendingAction.current = null;
-    setAuthMode(mode);
-    setAuthOpen(true);
+    void navigate({ to: mode === "signup" ? "/criar-conta" : "/entrar" });
   };
 
   const requireAuth = (action?: () => void) => {
@@ -199,9 +200,8 @@ export function SiteChrome({ children }: { children: ReactNode }) {
       action?.();
       return true;
     }
-    pendingAction.current = action ?? null;
-    setAuthMode("signin");
-    setAuthOpen(true);
+    const next = location.pathname && location.pathname.startsWith("/") ? location.pathname : "/";
+    void navigate({ to: "/entrar", search: { next } });
     return false;
   };
 
@@ -214,30 +214,40 @@ export function SiteChrome({ children }: { children: ReactNode }) {
   // O grupo é aberto a qualquer visitante: é o canal público da comunidade.
   const openGroupChat = () => setGroupOpen(true);
 
-  // Checkout só para utilizadores registados: quem clica em "Comprar" sem
-  // sessão recebe o ecrã de login e, depois de entrar (ou criar conta), o
-  // checkout abre exactamente onde estava — a acção fica pendente.
   const openCheckout = (item: CheckoutItem) =>
     requireAuth(() => {
       setCheckoutItem(item);
       setCheckoutOpen(true);
     });
 
-  useEffect(() => {
-    if (!user || !authOpen) return;
-    setAuthOpen(false);
-    const action = pendingAction.current;
-    pendingAction.current = null;
-    if (action) action();
-  }, [user, authOpen]);
-
-  const handleAuthChange = (open: boolean) => {
-    setAuthOpen(open);
-    if (!open && !user) pendingAction.current = null;
+  const isActive = (to: string) => {
+    if (to === "/") return location.pathname === "/";
+    if (to === "/jogos") {
+      return (
+        location.pathname.startsWith("/jogos") ||
+        location.pathname.startsWith("/recargas") ||
+        location.pathname.startsWith("/explorar")
+      );
+    }
+    if (to === "/loja") {
+      return (
+        location.pathname.startsWith("/loja") ||
+        location.pathname.startsWith("/gift-cards") ||
+        location.pathname.startsWith("/plataformas") ||
+        location.pathname.startsWith("/ganhar") ||
+        location.pathname.startsWith("/acc")
+      );
+    }
+    if (to === "/conta") {
+      return (
+        location.pathname.startsWith("/conta") ||
+        location.pathname.startsWith("/criar-conta") ||
+        location.pathname.startsWith("/entrar") ||
+        location.pathname.startsWith("/recuperar-palavra-passe")
+      );
+    }
+    return location.pathname.startsWith(to);
   };
-
-  const isActive = (to: string) =>
-    to === "/" ? location.pathname === "/" : location.pathname.startsWith(to);
 
   const goHome = () => {
     if (location.pathname === "/") window.scrollTo({ top: 0, behavior: "smooth" });
@@ -248,11 +258,14 @@ export function SiteChrome({ children }: { children: ReactNode }) {
   const avatarUrl = profile?.avatar_url ?? null;
 
   // Rodapé: contactos editáveis pelo admin (Painel → Site).
-  const footerPhone = site["phone"] || "+258 83 503 0915";
+  const footerPhone = site["phone"] || "+258 86 678 9512";
   const footerEmail = site["email"] || SUPPORT_EMAIL;
   const footerAddress = site["address"] || "Maputo, Moçambique";
-  const footerHours = site["hours"] || "Seg – Sáb a partir das 8h · suporte sempre disponível";
+  const footerHours = site["hours"] || "Seg – Sáb · 8h às 22h · suporte ativo";
   const footerWhats = `https://wa.me/${footerPhone.replace(/\D/g, "")}?text=${encodeURIComponent(
+    "Olá AlphaGamer! Preciso de ajuda com um pedido.",
+  )}`;
+  const directWhatsApp = `https://wa.me/258866789512?text=${encodeURIComponent(
     "Olá AlphaGamer! Preciso de ajuda com um pedido.",
   )}`;
 
@@ -267,11 +280,11 @@ export function SiteChrome({ children }: { children: ReactNode }) {
   };
 
   // A administração é uma aplicação própria: dispensa o cabeçalho, o rodapé e os
-  // flutuantes da loja para o painel ocupar a largura toda.
+  // flutuantes da loja para o painel ocupar a largura toda com tema executivo claro.
   if (location.pathname === "/admin" || location.pathname.startsWith("/admin/")) {
     return (
       <ChromeContext.Provider value={chromeValue}>
-        <div className="min-h-screen bg-background font-body text-foreground antialiased">
+        <div className="ag-admin-light min-h-screen bg-background font-body text-foreground antialiased">
           <main>{children}</main>
         </div>
       </ChromeContext.Provider>
@@ -280,32 +293,96 @@ export function SiteChrome({ children }: { children: ReactNode }) {
 
   return (
     <ChromeContext.Provider value={chromeValue}>
-      <div className="min-h-screen bg-background font-body text-foreground antialiased">
+      <div
+        className={`min-h-screen font-body antialiased ${
+          isLightPage ? "bg-[#F6F7FC] text-slate-900" : "bg-background text-foreground"
+        }`}
+      >
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed inset-x-0 top-0 z-[60] h-0.5 bg-primary/15"
+          className={`pointer-events-none fixed inset-x-0 top-0 z-[60] h-0.5 ${
+            isLightPage ? "bg-white/20" : "bg-primary/15"
+          }`}
         >
           <div
             key={runId}
-            className={`h-full w-full origin-left bg-primary transition-opacity duration-300 ${
-              bar ? "opacity-100" : "opacity-0"
-            }`}
+            className={`h-full w-full origin-left transition-opacity duration-300 ${
+              isLightPage ? "bg-[#8C96FF]" : "bg-primary"
+            } ${bar ? "opacity-100" : "opacity-0"}`}
             style={{ animation: "ag-progress 0.52s ease-out forwards" }}
           />
         </div>
 
-        <header
-          ref={headerRef}
-          className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur"
-        >
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="flex h-16 items-center gap-3">
-              <Link to="/" aria-label="Voltar ao início" onClick={goHome}>
-                <Brand />
-              </Link>
+        {!isLightPage && (
+          <header
+            ref={headerRef}
+            className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur"
+          >
+            <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10 xl:px-12">
+              <div className="flex h-16 items-center gap-3">
+                <Link to="/" aria-label="Voltar ao início" onClick={goHome}>
+                  <Brand />
+                </Link>
+                <nav
+                  className="ml-5 hidden items-center gap-1.5 md:flex"
+                  aria-label="Navegação principal"
+                >
+                  {NAV_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <Link
+                        key={item.to}
+                        to={item.to}
+                        aria-current={isActive(item.to) ? "page" : undefined}
+                        className={`inline-flex ${itemBase} ${
+                          isActive(item.to) ? itemActive : itemInactive
+                        }`}
+                      >
+                        <Icon size={15} aria-hidden="true" />
+                        {item.label}
+                      </Link>
+                    );
+                  })}
+                </nav>
+                <div className="ml-auto flex items-center gap-2">
+                  {/* WhatsApp directo do suporte (83 503 0915) — igual ao do rodapé. */}
+                  <a
+                    href={footerWhats}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Falar no WhatsApp"
+                    title="WhatsApp AlphaGamer"
+                    className="grid size-9 place-items-center rounded-md bg-[#25D366]/12 text-[#128C7E] transition-colors hover:bg-[#25D366]/22 hover:text-[#075E54]"
+                  >
+                    <WhatsAppIcon size={19} />
+                  </a>
+                  {user ? (
+                    <>
+                      <AvatarButton
+                        name={name}
+                        avatarUrl={avatarUrl}
+                        onClick={() => setProfileOpen(true)}
+                      />
+                    </>
+                  ) : (
+                    <button
+                      onClick={() => startAuth("signup")}
+                      className="inline-flex min-w-[7.5rem] items-center justify-center gap-1.5 rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                    >
+                      Começar
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <nav
-                className="ml-5 hidden items-center gap-1.5 md:flex"
+                className={`grid grid-cols-4 gap-1.5 overflow-hidden transition-[max-height,opacity,transform] duration-300 ease-out md:hidden ${
+                  navHidden
+                    ? "invisible pointer-events-none max-h-0 -translate-y-2 pb-0 opacity-0"
+                    : "max-h-32 pb-2.5 opacity-100"
+                }`}
                 aria-label="Navegação principal"
+                aria-hidden={navHidden}
               >
                 {NAV_ITEMS.map((item) => {
                   const Icon = item.icon;
@@ -314,77 +391,21 @@ export function SiteChrome({ children }: { children: ReactNode }) {
                       key={item.to}
                       to={item.to}
                       aria-current={isActive(item.to) ? "page" : undefined}
-                      className={`inline-flex ${itemBase} ${
-                        isActive(item.to) ? itemActive : itemInactive
+                      className={`flex flex-col items-center gap-0.5 rounded-md px-1 py-2 text-[11px] leading-none transition-colors ${
+                        isActive(item.to)
+                          ? `${itemActive} px-0.5`
+                          : "text-muted-foreground hover:bg-surface hover:text-foreground"
                       }`}
                     >
-                      <Icon size={15} aria-hidden="true" />
-                      {item.label}
+                      <Icon size={16} aria-hidden="true" />
+                      <span className="truncate">{item.label}</span>
                     </Link>
                   );
                 })}
               </nav>
-              <div className="ml-auto flex items-center gap-2">
-                {/* WhatsApp directo do suporte (83 503 0915) — igual ao do rodapé. */}
-                <a
-                  href={footerWhats}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Falar no WhatsApp"
-                  title="WhatsApp AlphaGamer"
-                  className="grid size-9 place-items-center rounded-md bg-[#25D366]/12 text-[#128C7E] transition-colors hover:bg-[#25D366]/22 hover:text-[#075E54]"
-                >
-                  <WhatsAppIcon size={19} />
-                </a>
-                {user ? (
-                  <>
-                    <AvatarButton
-                      name={name}
-                      avatarUrl={avatarUrl}
-                      onClick={() => setProfileOpen(true)}
-                    />
-                  </>
-                ) : (
-                  <button
-                    onClick={() => startAuth("signup")}
-                    className="inline-flex min-w-[7.5rem] items-center justify-center gap-1.5 rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
-                  >
-                    Começar
-                  </button>
-                )}
-              </div>
             </div>
-
-            <nav
-              className={`grid grid-cols-4 gap-1.5 overflow-hidden transition-[max-height,opacity,transform] duration-300 ease-out md:hidden ${
-                navHidden
-                  ? "invisible pointer-events-none max-h-0 -translate-y-2 pb-0 opacity-0"
-                  : "max-h-32 pb-2.5 opacity-100"
-              }`}
-              aria-label="Navegação principal"
-              aria-hidden={navHidden}
-            >
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    aria-current={isActive(item.to) ? "page" : undefined}
-                    className={`flex flex-col items-center gap-0.5 rounded-md px-1 py-2 text-[11px] leading-none transition-colors ${
-                      isActive(item.to)
-                        ? `${itemActive} px-0.5`
-                        : "text-muted-foreground hover:bg-surface hover:text-foreground"
-                    }`}
-                  >
-                    <Icon size={16} aria-hidden="true" />
-                    <span className="truncate">{item.label}</span>
-                  </Link>
-                );
-              })}
-            </nav>
-          </div>
-        </header>
+          </header>
+        )}
 
         {/*
           O conteúdo nunca é trocado por um esqueleto: o esqueleto é uma camada
@@ -398,155 +419,407 @@ export function SiteChrome({ children }: { children: ReactNode }) {
           para baixo a cada troca — o único movimento que o browser ainda
           contava como layout shift.
         */}
-        <main className="min-h-[calc(100svh-var(--ag-header-h,4rem))]">{children}</main>
+        <main
+          className={
+            isLightPage
+              ? "min-h-[calc(100svh-14rem)]"
+              : "min-h-[calc(100svh-var(--ag-header-h,4rem))] pb-16 md:pb-0"
+          }
+        >
+          {children}
+        </main>
         {skeleton && (
           <div aria-hidden="true" className="ag-route-overlay">
             <RouteSkeleton pathname={skeletonPath} />
           </div>
         )}
 
-        <footer className="border-t border-border bg-surface/40">
-          <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-            <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="min-w-0">
-                <Brand />
-                <p className="mt-3 max-w-xs text-sm text-muted-foreground">
-                  Recargas, gift cards, contas e telemóveis com compra protegida e suporte que
-                  responde de verdade.
-                </p>
-                <p className="mt-3 font-mono text-[11px] uppercase tracking-widest text-accent">
-                  Entregamos para todas as províncias
-                </p>
+        <footer
+          className={
+            isLightPage
+              ? "border-t border-slate-200 bg-white pb-24 text-slate-700 md:pb-0"
+              : "border-t border-border bg-surface/40 pb-24 md:pb-0"
+          }
+        >
+          {/* Faixa superior de confiança */}
+          <div
+            className={
+              isLightPage
+                ? "border-b border-slate-100 bg-[#F9FAFE]"
+                : "border-b border-border bg-surface/60"
+            }
+          >
+            <div className="mx-auto grid max-w-[1440px] gap-4 px-4 py-5 sm:grid-cols-3 sm:px-6 lg:px-10 xl:px-12">
+              <div className="flex items-center gap-3">
+                <span
+                  className={`grid size-10 shrink-0 place-items-center rounded-xl ${
+                    isLightPage ? "bg-[#5A67F5]/10 text-[#5A67F5]" : "bg-primary/15 text-primary"
+                  }`}
+                >
+                  <Zap size={18} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p
+                    className={`text-sm font-bold ${isLightPage ? "text-slate-900" : "text-foreground"}`}
+                  >
+                    Entrega entre 5 a 30 min
+                  </p>
+                  <p
+                    className={`text-xs ${isLightPage ? "text-slate-500" : "text-muted-foreground"}`}
+                  >
+                    Processamento ágil após confirmação USSD
+                  </p>
+                </div>
               </div>
 
-              <nav aria-label="Navegação do rodapé" className="min-w-0">
-                <h2 className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                  Navegação
+              <div className="flex items-center gap-3">
+                <span
+                  className={`grid size-10 shrink-0 place-items-center rounded-xl ${
+                    isLightPage
+                      ? "bg-emerald-50 text-emerald-600"
+                      : "bg-emerald-500/15 text-emerald-400"
+                  }`}
+                >
+                  <ShieldCheck size={18} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p
+                    className={`text-sm font-bold ${isLightPage ? "text-slate-900" : "text-foreground"}`}
+                  >
+                    Pagamento seguro
+                  </p>
+                  <p
+                    className={`text-xs ${isLightPage ? "text-slate-500" : "text-muted-foreground"}`}
+                  >
+                    M-Pesa, e-Mola e mKesh com referência única
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span
+                  className={`grid size-10 shrink-0 place-items-center rounded-xl ${
+                    isLightPage
+                      ? "bg-[#25D366]/12 text-[#128C7E]"
+                      : "bg-[#25D366]/15 text-[#25D366]"
+                  }`}
+                >
+                  <Headphones size={18} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p
+                    className={`text-sm font-bold ${isLightPage ? "text-slate-900" : "text-foreground"}`}
+                  >
+                    Apoio dedicado
+                  </p>
+                  <p
+                    className={`text-xs ${isLightPage ? "text-slate-500" : "text-muted-foreground"}`}
+                  >
+                    Atendimento direto por WhatsApp 86 678 9512
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6 lg:px-10 xl:px-12">
+            <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.35fr_.9fr_1.05fr_1.15fr]">
+              {/* Coluna 1: Marca */}
+              <div className="min-w-0">
+                <Brand darkText={isLightPage} />
+                <p
+                  className={`mt-4 max-w-sm text-sm leading-relaxed ${
+                    isLightPage ? "text-slate-500" : "text-muted-foreground"
+                  }`}
+                >
+                  Plataforma moçambicana de recargas de jogos, gift cards e subscrições digitais com
+                  confirmação segura e acompanhamento em todas as províncias.
+                </p>
+                <div className="mt-5 flex flex-wrap items-center gap-2.5">
+                  <a
+                    href={directWhatsApp}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-xl bg-[#25D366] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#1FB858]"
+                  >
+                    <WhatsAppIcon size={15} />
+                    WhatsApp
+                  </a>
+                  <a
+                    href={location.pathname || "/"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors ${
+                      isLightPage
+                        ? "border-slate-200 bg-slate-50 text-slate-700 hover:border-[#5A67F5]/40 hover:bg-[#5A67F5]/5 hover:text-[#5A67F5]"
+                        : "border-border bg-surface text-foreground hover:border-primary/60"
+                    }`}
+                  >
+                    <ExternalLink size={14} aria-hidden="true" />
+                    Abrir site noutra aba
+                  </a>
+                </div>
+              </div>
+
+              {/* Coluna 2: Loja e Categorias */}
+              <nav aria-label="Categorias da loja" className="min-w-0">
+                <h2
+                  className={`text-xs font-bold uppercase tracking-wider ${
+                    isLightPage ? "text-slate-900" : "text-foreground"
+                  }`}
+                >
+                  Categorias
                 </h2>
-                <ul className="mt-3 space-y-2 text-sm">
-                  {NAV_ITEMS.map((item) => (
+                <ul className="mt-4 space-y-2.5 text-sm">
+                  {[
+                    { to: "/jogos" as const, label: "Jogos suportados" },
+                    { to: "/recargas" as const, label: "Recargas de jogos" },
+                    { to: "/gift-cards" as const, label: "Gift Cards" },
+                    { to: "/plataformas" as const, label: "Plataformas digitais" },
+                    { to: "/ganhar" as const, label: "Programa Ganhar" },
+                    { to: "/conta" as const, label: "Minha Conta" },
+                  ].map((item) => (
                     <li key={item.to}>
                       <Link
                         to={item.to}
-                        className="text-muted-foreground transition-colors hover:text-foreground"
+                        className={`transition-colors ${
+                          isLightPage
+                            ? "text-slate-600 hover:text-[#5A67F5]"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
                       >
                         {item.label}
                       </Link>
                     </li>
                   ))}
-                  <li>
-                    <button
-                      type="button"
-                      onClick={() => openChat()}
-                      className="text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                      Falar com a equipa
-                    </button>
-                  </li>
                 </ul>
               </nav>
 
+              {/* Coluna 3: Suporte e Contacto */}
               <div className="min-w-0">
-                <h2 className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                  Contacto
+                <h2
+                  className={`text-xs font-bold uppercase tracking-wider ${
+                    isLightPage ? "text-slate-900" : "text-foreground"
+                  }`}
+                >
+                  Contacto e suporte
                 </h2>
-                <ul className="mt-3 space-y-2.5 text-sm text-muted-foreground">
+                <ul
+                  className={`mt-4 space-y-3 text-sm ${
+                    isLightPage ? "text-slate-600" : "text-muted-foreground"
+                  }`}
+                >
                   <li>
                     <a
-                      href={footerWhats}
+                      href={directWhatsApp}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-start gap-2 transition-colors hover:text-foreground"
+                      className={`flex items-center gap-2.5 transition-colors ${
+                        isLightPage ? "hover:text-[#128C7E]" : "hover:text-foreground"
+                      }`}
                     >
-                      <Phone size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
-                      <span>{footerPhone}</span>
+                      <Phone size={15} className="shrink-0 text-[#25D366]" aria-hidden="true" />
+                      <span className="font-medium">+258 86 678 9512</span>
                     </a>
                   </li>
                   <li>
                     <a
                       href={`mailto:${footerEmail}`}
-                      className="flex items-start gap-2 transition-colors hover:text-foreground"
+                      className={`flex items-center gap-2.5 transition-colors ${
+                        isLightPage ? "hover:text-[#5A67F5]" : "hover:text-foreground"
+                      }`}
                     >
-                      <Mail size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+                      <Mail size={15} className="shrink-0 text-slate-400" aria-hidden="true" />
                       <span className="break-all">{footerEmail}</span>
                     </a>
                   </li>
-                  <li className="flex items-start gap-2">
-                    <MapPin size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  <li className="flex items-center gap-2.5">
+                    <MapPin size={15} className="shrink-0 text-slate-400" aria-hidden="true" />
                     <span>{footerAddress}</span>
                   </li>
-                  <li className="font-mono text-xs">{footerHours}</li>
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => openChat()}
+                      className={`inline-flex items-center gap-1.5 text-xs font-semibold transition-colors ${
+                        isLightPage
+                          ? "text-[#5A67F5] hover:underline"
+                          : "text-primary hover:underline"
+                      }`}
+                    >
+                      Falar com a equipa por chat →
+                    </button>
+                  </li>
+                  <li
+                    className={`text-xs ${isLightPage ? "text-slate-400" : "text-muted-foreground"}`}
+                  >
+                    {footerHours}
+                  </li>
                 </ul>
               </div>
 
+              {/* Coluna 4: Pagamentos aceites */}
               <div className="min-w-0">
-                <h2 className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                  Pagamentos suportados
+                <h2
+                  className={`text-xs font-bold uppercase tracking-wider ${
+                    isLightPage ? "text-slate-900" : "text-foreground"
+                  }`}
+                >
+                  Pagamentos aceites
                 </h2>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <span className="inline-flex h-11 items-center rounded-md border border-border bg-white px-2 py-1">
+                <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                  <span
+                    className={`inline-flex h-11 w-[74px] items-center justify-center rounded-xl border bg-white p-1.5 shadow-[0_1px_3px_rgba(15,23,42,0.05)] ${
+                      isLightPage ? "border-slate-200" : "border-border"
+                    }`}
+                  >
                     <img
                       src="/payments/mpesa.jpg"
                       alt="M-Pesa"
                       className="h-full w-auto object-contain"
                     />
                   </span>
-                  <span className="inline-flex h-11 items-center rounded-md border border-border bg-white px-2 py-1">
+                  <span
+                    className={`inline-flex h-11 w-[74px] items-center justify-center rounded-xl border bg-white p-1.5 shadow-[0_1px_3px_rgba(15,23,42,0.05)] ${
+                      isLightPage ? "border-slate-200" : "border-border"
+                    }`}
+                  >
                     <img
                       src="/payments/emola.jpg"
                       alt="e-Mola"
                       className="h-full w-auto object-contain"
                     />
                   </span>
+                  <span
+                    className={`inline-flex h-11 w-[74px] items-center justify-center rounded-xl border bg-white p-1.5 shadow-[0_1px_3px_rgba(15,23,42,0.05)] ${
+                      isLightPage ? "border-slate-200" : "border-border"
+                    }`}
+                  >
+                    <img
+                      src="/payments/mkesh.svg"
+                      alt="mKesh"
+                      className="h-full w-auto object-contain"
+                    />
+                  </span>
                 </div>
-                <p className="mt-3 text-sm text-muted-foreground">
-                  Paga por M-Pesa ou e-Mola e recebe a tua recarga em minutos.
+                <p
+                  className={`mt-4 text-xs leading-relaxed ${
+                    isLightPage ? "text-slate-500" : "text-muted-foreground"
+                  }`}
+                >
+                  Confirme o seu pedido por notificação USSD diretamente no telemóvel. As entregas
+                  são realizadas entre 5 a 30 minutos.
                 </p>
               </div>
             </div>
 
-            <div className="mt-9 flex flex-col gap-3 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-between">
-              <p className="font-mono text-xs text-muted-foreground">
+            <div
+              className={`mt-10 flex flex-col gap-3 border-t pt-6 sm:flex-row sm:items-center sm:justify-between md:pr-20 ${
+                isLightPage ? "border-slate-200/80" : "border-border"
+              }`}
+            >
+              <p className={`text-xs ${isLightPage ? "text-slate-500" : "text-muted-foreground"}`}>
                 © 2026 AlphaGamer · Moçambique. Todos os direitos reservados.
               </p>
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-xs text-muted-foreground">
-                <Link to="/termos" className="transition-colors hover:text-foreground">
+              <div
+                className={`flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-medium ${
+                  isLightPage ? "text-slate-500" : "text-muted-foreground"
+                }`}
+              >
+                <Link
+                  to="/termos"
+                  className={`transition-colors ${
+                    isLightPage ? "hover:text-slate-900" : "hover:text-foreground"
+                  }`}
+                >
                   Termos de Uso
                 </Link>
-                <Link to="/privacidade" className="transition-colors hover:text-foreground">
+                <Link
+                  to="/privacidade"
+                  className={`transition-colors ${
+                    isLightPage ? "hover:text-slate-900" : "hover:text-foreground"
+                  }`}
+                >
                   Política de Privacidade
                 </Link>
-                <button
-                  type="button"
-                  onClick={() => openChat()}
-                  className="transition-colors hover:text-foreground"
+                <a
+                  href={footerWhats}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`transition-colors ${
+                    isLightPage ? "hover:text-slate-900" : "hover:text-foreground"
+                  }`}
                 >
-                  Suporte
-                </button>
+                  Suporte WhatsApp
+                </a>
               </div>
             </div>
           </div>
         </footer>
 
-        {/*
-          Sobe com transform (e não com `bottom`) quando a barra de compra
-          aparece: mexer `bottom` obriga a repintar o layout do elemento fixo e
-          o browser contava aquele movimento como layout shift a cada troca de
-          ecrã — mais um "tremor" gratuito.
-        */}
-        <div
-          className={`fixed right-4 z-40 bottom-[max(1.25rem,env(safe-area-inset-bottom))] transition-[transform,opacity] duration-300 ease-out ${
-            buyBar ? "translate-y-[-5.75rem] sm:translate-y-[-4.75rem]" : "translate-y-0"
-          } ${fabHidden ? "pointer-events-none opacity-0" : "opacity-100"}`}
-        >
-          <button
-            onClick={() => openChat()}
-            aria-label="Falar no chat"
-            className="inline-flex items-center gap-2.5 rounded-full bg-black px-4 py-3 text-sm font-semibold text-white shadow-lg transition-transform hover:-translate-y-0.5"
+        {!navDetail && (
+          <nav
+            aria-label="Navegação inferior"
+            className={`fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden ${
+              isLightPage ? "border-slate-200/90 bg-white/95" : "border-border bg-background/95"
+            }`}
           >
-            <MessageCircle size={17} />
-            <span className="hidden sm:inline">Falar no chat</span>
-          </button>
+            <div className="grid h-16 grid-cols-4 items-center px-2">
+              {NAV_ITEMS.map((item) => {
+                const Icon =
+                  item.to === "/"
+                    ? HomeMinimalIcon
+                    : item.to === "/jogos"
+                      ? GamesIcon
+                      : item.to === "/loja"
+                        ? StoreIcon
+                        : UserAccountIcon;
+                const active = isActive(item.to);
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    onClick={item.to === "/" ? goHome : undefined}
+                    aria-current={active ? "page" : undefined}
+                    className={`flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 text-[11px] font-medium transition-colors ${
+                      active
+                        ? "text-[#5A67F5]"
+                        : isLightPage
+                          ? "text-slate-400 hover:text-slate-700"
+                          : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <span
+                      className={`grid size-8 place-items-center rounded-xl transition-colors ${
+                        active ? "bg-[#5A67F5]/12 text-[#5A67F5]" : ""
+                      }`}
+                    >
+                      <Icon size={19} aria-hidden="true" />
+                    </span>
+                    <span className="truncate leading-none">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </nav>
+        )}
+
+        {/* Botão flutuante do WhatsApp visível no mobile e desktop */}
+        <div
+          className={`fixed right-4 z-40 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] transition-transform duration-300 ease-out md:bottom-6 md:right-6 ${
+            buyBar ? "translate-y-[-5.25rem] md:translate-y-[-4.75rem]" : "translate-y-0"
+          }`}
+        >
+          <a
+            href={directWhatsApp}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Abrir WhatsApp AlphaGamer (86 678 9512)"
+            title="WhatsApp AlphaGamer · 86 678 9512"
+            className="grid size-12 place-items-center rounded-full bg-[#25D366] text-white shadow-[0_10px_28px_rgba(37,211,102,0.42)] ring-4 ring-white/85 transition-all hover:-translate-y-0.5 hover:bg-[#1FB858] active:scale-95 md:size-14"
+          >
+            <WhatsAppIcon size={26} />
+          </a>
         </div>
 
         <SupportChat seed={chatSeed} open={chatOpen} onOpenChange={setChatOpen} />
@@ -560,7 +833,6 @@ export function SiteChrome({ children }: { children: ReactNode }) {
             if (!next) setCheckoutItem(null);
           }}
         />
-        <AuthScreen mode={authMode} open={authOpen} onOpenChange={handleAuthChange} />
         <ProfileModal open={profileOpen} onOpenChange={setProfileOpen} />
       </div>
     </ChromeContext.Provider>
