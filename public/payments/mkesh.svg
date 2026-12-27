@@ -1,6 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 48" role="img" aria-label="mKesh">
-  <rect width="120" height="48" rx="10" fill="#E30613"/>
-  <circle cx="24" cy="24" r="11" fill="#FFD100"/>
-  <path d="M19 29V19h2.8l2.2 5.4L26.2 19H29v10h-2.3v-5.7l-1.9 4.5h-1.6l-1.9-4.5V29H19z" fill="#1A1A1A"/>
-  <text x="42" y="31" font-family="Inter, Arial, sans-serif" font-size="20" font-weight="800" fill="#FFFFFF" letter-spacing="-0.5">Kesh</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="mKesh">
+  <rect width="512" height="512" rx="96" fill="#FFCC00"/>
+  <path d="M256 64C149.8 64 64 149.8 64 256s85.8 192 192 192 192-85.8 192-192S362.2 64 256 64zm0 336c-88.2 0-160-71.8-160-160s71.8-160 160-160 160 71.8 160 160-71.8 160-160 160z" fill="#007A33"/>
+  <rect x="188" y="140" width="136" height="192" rx="20" fill="#007A33"/>
+  <rect x="204" y="160" width="104" height="136" fill="#FFCC00"/>
+  <text x="256" y="256" font-family="Arial, sans-serif" font-weight="bold" font-size="96" fill="#007A33" text-anchor="middle" dominant-baseline="central">$</text>
+  <text x="256" y="415" font-family="Arial, sans-serif" font-weight="900" font-size="64" fill="#007A33" text-anchor="middle">mkesh</text>
 </svg>
