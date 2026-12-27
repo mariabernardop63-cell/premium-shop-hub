@@ -1416,11 +1416,15 @@ function OrdersTable({
               {!compact && (
                 <td className="px-4 py-3 text-muted-foreground">
                   <span className="block">{order.method}</span>
-                  {(order.raw.proof_message ?? "").toLowerCase().includes("débito pay") && (
-                    <span className="mt-0.5 inline-block rounded-sm bg-primary/10 px-1.5 py-px font-mono text-[9px] font-semibold uppercase tracking-wide text-primary">
-                      Débito Pay
-                    </span>
-                  )}
+                  {(() => {
+                    const proof = (order.raw.proof_message ?? "").toLowerCase();
+                    if (!proof.includes("firstreach") && !proof.includes("frp_")) return null;
+                    return (
+                      <span className="mt-0.5 inline-block rounded-sm bg-primary/10 px-1.5 py-px font-mono text-[9px] font-semibold uppercase tracking-wide text-primary">
+                        FirstReach
+                      </span>
+                    );
+                  })()}
                 </td>
               )}
               <td className="px-4 py-3">

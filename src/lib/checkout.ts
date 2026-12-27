@@ -59,8 +59,40 @@ export function methodLabel(method: PayMethod): string {
 
 export function methodOperator(method: PayMethod): string {
   if (method === "mpesa") return "Vodacom · 84 / 85";
-  if (method === "emola") return "Movitel · 86 / 87";
+  if (method === "emola") return "Movitel · 86 / 87 / 88";
   return "Tmcel · 82 / 83";
+}
+
+export function methodMinAmount(method: PayMethod): number {
+  if (method === "mpesa") return 50;
+  return 10;
+}
+
+export function methodPrefixes(method: PayMethod): readonly string[] {
+  if (method === "mpesa") return ["84", "85"];
+  if (method === "emola") return ["86", "87", "88"];
+  return ["82", "83"];
+}
+
+function formatPrefixList(prefixes: readonly string[]): string {
+  if (prefixes.length <= 1) return prefixes.join("");
+  return `${prefixes.slice(0, -1).join(", ")} ou ${prefixes[prefixes.length - 1]}`;
+}
+
+export function validateMethodPhone(method: PayMethod, rawDigits: string): string | null {
+  const digits = rawDigits.replace(/\D/g, "");
+  if (digits.length === 0) return null;
+  if (digits.length >= 2) {
+    const prefix = digits.slice(0, 2);
+    const allowed = methodPrefixes(method);
+    if (!allowed.includes(prefix)) {
+      return `Para ${methodLabel(method)}, use um número que comece por ${formatPrefixList(allowed)}.`;
+    }
+  }
+  if (digits.length < 9) {
+    return `Introduza os 9 dígitos do número ${methodLabel(method)}.`;
+  }
+  return null;
 }
 
 export function methodLogo(method: PayMethod): string {

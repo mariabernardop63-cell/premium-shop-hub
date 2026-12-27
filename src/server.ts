@@ -2,7 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
-import { handleDebitopayWebhook } from "./lib/debitopay.server";
+import { handleFirstReachWebhook } from "./lib/firstreach.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -49,8 +49,8 @@ export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const url = new URL(request.url);
-      if (url.pathname === "/api/webhooks/debitopay") {
-        return await handleDebitopayWebhook(request);
+      if (url.pathname === "/webhooks/firstreach" || url.pathname === "/api/webhooks/firstreach") {
+        return await handleFirstReachWebhook(request);
       }
 
       const handler = await getServerEntry();

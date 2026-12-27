@@ -32,10 +32,12 @@ import {
   makeReference,
   methodLabel,
   methodLogo,
+  methodMinAmount,
   methodOperator,
   orderTimestamp,
+  validateMethodPhone,
 } from "@/lib/checkout";
-import { checkDebitopayPaymentStatus, initiateDebitopayPayment } from "@/lib/debitopay.server";
+import { checkFirstReachPaymentStatus, initiateFirstReachPayment } from "@/lib/firstreach.server";
 import { gameIdField, isGiftCard as isGiftCardGroup } from "@/lib/game-ids";
 import {
   OTHER_BAIRRO,
@@ -62,7 +64,7 @@ const STEP_INDEX: Record<Step, number> = {
 };
 
 const PAY_METHODS: PayMethod[] = ["mpesa", "emola", "mkesh"];
-const MAX_POLL_ATTEMPTS = 24; // ~2 min a cada 5s
+const MAX_POLL_ATTEMPTS = 18; // ~90s a cada 5s (conforme docs FirstReach)
 
 const fieldClass =
   "h-11 w-full rounded-xl border border-slate-200 bg-[#F8F9FD] px-3.5 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#5A67F5] focus:bg-white focus:ring-2 focus:ring-[#5A67F5]/15";
@@ -219,6 +221,7 @@ export function Checkout({
   const [resendNotice, setResendNotice] = useState("");
   const [payError, setPayError] = useState<string | null>(null);
   const [notConfigured, setNotConfigured] = useState(false);
+  const [isSandbox, setIsSandbox] = useState(false);
   const [paymentId, setPaymentId] = useState("");
   const [gatewayRef, setGatewayRef] = useState("");
   const [reference, setReference] = useState("");
@@ -229,6 +232,8 @@ export function Checkout({
   const [paymentAttempted, setPaymentAttempted] = useState(false);
   const pollTimer = useRef<number | undefined>(undefined);
   const pollCount = useRef(0);
+  const orderRefRef = useRef("");
+  const attemptRef = useRef(1);
 
   useEffect(() => {
     if (!open) return;
@@ -248,6 +253,7 @@ export function Checkout({
     setResendNotice("");
     setPayError(null);
     setNotConfigured(false);
+    setIsSandbox(false);
     setPaymentId("");
     setGatewayRef("");
     setReference("");
@@ -257,6 +263,8 @@ export function Checkout({
     setDetailsAttempted(false);
     setPaymentAttempted(false);
     pollCount.current = 0;
+    orderRefRef.current = "";
+    attemptRef.current = 1;
     return () => window.clearInterval(pollTimer.current);
   }, [open, item]);
 
@@ -299,9 +307,15 @@ export function Checkout({
       (!needsBairro || otherBairro.trim().length > 0));
   const detailsOk = gameIdOk && zoneOk && locationOk && nameOk && emailOk;
 
-  const phoneOk = isPhoneComplete(phone);
-  const phoneError = phoneHint(phone);
-  const paymentOk = method !== "" && phoneOk;
+  const methodPhoneError = method ? validateMethodPhone(method, phone) : phoneHint(phone);
+  const phoneOk = isPhoneComplete(phone) && (method ? methodPhoneError === null : true);
+  const phoneError = method ? methodPhoneError : phoneHint(phone);
+  const amountBelowMin = method !== "" && total < methodMinAmount(method);
+  const minAmountError =
+    amountBelowMin && method
+      ? `O valor mínimo para ${methodLabel(method)} é ${methodMinAmount(method)} MT.`
+      : null;
+  const paymentOk = method !== "" && phoneOk && !amountBelowMin;
 
   const stopPolling = useCallback(() => {
     window.clearInterval(pollTimer.current);
@@ -310,24 +324,25 @@ export function Checkout({
 
   const checkStatusOnce = useCallback(
     async (opts?: { manual?: boolean }) => {
-      if (!reference && !paymentId) return;
+      if (!paymentId) return;
       if (opts?.manual) {
         setCheckingNow(true);
         setPayError(null);
       }
-      const res = await checkDebitopayPaymentStatus({
+      const res = await checkFirstReachPaymentStatus({
         data: {
+          paymentId,
           orderRef: reference || undefined,
-          paymentId: paymentId || undefined,
           method: method ? methodLabel(method) : undefined,
         },
       });
       if (opts?.manual) setCheckingNow(false);
 
+      if (res.sandbox) setIsSandbox(true);
       if (res.gatewayRef) setGatewayRef(res.gatewayRef);
       if (res.paymentId) setPaymentId(res.paymentId);
 
-      if (res.status === "paid") {
+      if (res.status === "succeeded") {
         stopPolling();
         setPlacedAt(orderTimestamp());
         setPayError(null);
@@ -338,7 +353,9 @@ export function Checkout({
       if (res.status === "failed") {
         stopPolling();
         setPayError(
-          "O pagamento não foi confirmado ou foi cancelado na operadora. Verifique o saldo e tente novamente.",
+          res.failureReason
+            ? `Pagamento não concluído (${res.failureReason}). Verifique o número e o saldo e tente novamente.`
+            : "O pagamento não foi confirmado ou foi cancelado na operadora. Verifique o saldo e tente novamente.",
         );
         setPollStatusMsg("");
         return;
@@ -353,9 +370,9 @@ export function Checkout({
     [reference, paymentId, method, stopPolling],
   );
 
-  // Polling automático enquanto o utilizador aprova o USSD Push no telemóvel.
+  // Polling automático a cada 5s (até ~90s) enquanto o utilizador aprova o USSD Push.
   useEffect(() => {
-    if (step !== "ussd" || (!reference && !paymentId)) return;
+    if (step !== "ussd" || !paymentId) return;
     pollCount.current = 0;
     pollTimer.current = window.setInterval(() => {
       pollCount.current += 1;
@@ -369,7 +386,7 @@ export function Checkout({
       void checkStatusOnce();
     }, 5000);
     return () => stopPolling();
-  }, [step, reference, paymentId, checkStatusOnce, stopPolling]);
+  }, [step, paymentId, checkStatusOnce, stopPolling]);
 
   const close = (next: boolean) => {
     stopPolling();
@@ -387,7 +404,7 @@ export function Checkout({
     setStep("payment");
   };
 
-  const sendUssdPrompt = async () => {
+  const sendUssdPrompt = async (opts?: { isRetry?: boolean }) => {
     if (!paymentOk || !item || !method) {
       setPaymentAttempted(true);
       return;
@@ -398,11 +415,18 @@ export function Checkout({
     setPollStatusMsg("");
     setStep("sending_ussd");
 
-    const ref = makeReference();
+    if (!orderRefRef.current) {
+      orderRefRef.current = makeReference();
+      attemptRef.current = 1;
+    } else if (opts?.isRetry) {
+      attemptRef.current += 1;
+    }
+
+    const ref = orderRefRef.current;
     const kind =
       item.kind === "product" ? "produto" : item.kind === "recharge" ? "recarga" : "conta";
 
-    const res = await initiateDebitopayPayment({
+    const res = await initiateFirstReachPayment({
       data: {
         method,
         phone: `258${phone}`,
@@ -426,17 +450,22 @@ export function Checkout({
         gameId: !isGiftCard && gameIdFieldSpec && gameId.trim() ? gameId.trim() : undefined,
         zoneId: !isGiftCard && gameIdFieldSpec?.second && zoneId.trim() ? zoneId.trim() : undefined,
         orderRef: ref,
+        attempt: attemptRef.current,
       },
     });
 
-    if (res.orderRef) setReference(res.orderRef);
+    if (res.sandbox) setIsSandbox(true);
+    if (res.orderRef) {
+      orderRefRef.current = res.orderRef;
+      setReference(res.orderRef);
+    }
     if (res.paymentId) setPaymentId(res.paymentId);
     if (res.gatewayRef) setGatewayRef(res.gatewayRef);
 
     if (!res.configured) {
       setNotConfigured(true);
       setPayError(
-        res.error ?? "O pagamento automático Débito Pay ainda não está configurado no servidor.",
+        res.error ?? "O pagamento automático FirstReach ainda não está configurado no servidor.",
       );
       setStep("payment");
       return;
@@ -451,7 +480,7 @@ export function Checkout({
       return;
     }
 
-    if (res.status === "paid") {
+    if (res.status === "succeeded") {
       setPlacedAt(orderTimestamp());
       setStep("done");
       return;
@@ -464,7 +493,7 @@ export function Checkout({
   const resendUssd = async () => {
     if (resendCooldown > 0) return;
     stopPolling();
-    await sendUssdPrompt();
+    await sendUssdPrompt({ isRetry: true });
     setResendNotice("Nova notificação USSD enviada para o seu telemóvel.");
   };
 
@@ -888,7 +917,7 @@ export function Checkout({
                 <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#5A67F5]/20 bg-[#5A67F5]/[0.05] px-4 py-3.5">
                   <div className="min-w-0">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5A67F5]">
-                      Valor a autorizar via Débito Pay
+                      Valor a autorizar via FirstReach
                     </p>
                     <p className="truncate text-sm font-semibold text-slate-700">
                       {item.name}
@@ -939,6 +968,8 @@ export function Checkout({
                   <div className="grid gap-3 sm:grid-cols-3">
                     {PAY_METHODS.map((option) => {
                       const active = method === option;
+                      const minMt = methodMinAmount(option);
+                      const belowMin = total < minMt;
                       return (
                         <button
                           key={option}
@@ -951,8 +982,11 @@ export function Checkout({
                           className={cn(
                             "flex flex-col items-start gap-3 rounded-2xl border p-3.5 text-left transition-all",
                             active
-                              ? "border-[#5A67F5] bg-[#5A67F5]/[0.05] ring-2 ring-[#5A67F5]/20"
+                              ? belowMin
+                                ? "border-amber-400 bg-amber-50/60 ring-2 ring-amber-400/20"
+                                : "border-[#5A67F5] bg-[#5A67F5]/[0.05] ring-2 ring-[#5A67F5]/20"
                               : "border-slate-200 bg-white hover:border-slate-300",
+                            belowMin && !active && "opacity-75",
                           )}
                         >
                           <div className="flex w-full items-center justify-between gap-2">
@@ -966,7 +1000,11 @@ export function Checkout({
                             <span
                               className={cn(
                                 "grid size-5 shrink-0 place-items-center rounded-full border-2 transition-colors",
-                                active ? "border-[#5A67F5] bg-[#5A67F5]" : "border-slate-300",
+                                active
+                                  ? belowMin
+                                    ? "border-amber-500 bg-amber-500"
+                                    : "border-[#5A67F5] bg-[#5A67F5]"
+                                  : "border-slate-300",
                               )}
                             >
                               {active && <Check size={12} strokeWidth={3} className="text-white" />}
@@ -979,6 +1017,14 @@ export function Checkout({
                             <p className="mt-0.5 text-[11px] font-medium text-slate-500">
                               {methodOperator(option)}
                             </p>
+                            <p
+                              className={cn(
+                                "mt-1 text-[10px] font-semibold uppercase tracking-wide",
+                                belowMin ? "text-amber-700" : "text-slate-400",
+                              )}
+                            >
+                              Mín. {minMt} MT
+                            </p>
                           </div>
                         </button>
                       );
@@ -987,6 +1033,14 @@ export function Checkout({
                   {paymentAttempted && !method && (
                     <p role="alert" className="text-xs font-medium text-rose-600">
                       Escolha um método de pagamento (M-Pesa, e-Mola ou mKesh).
+                    </p>
+                  )}
+                  {minAmountError && (
+                    <p
+                      role="alert"
+                      className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800"
+                    >
+                      {minAmountError} Escolha outro método ou aumente a quantidade.
                     </p>
                   )}
                 </CardSection>
@@ -1046,8 +1100,8 @@ export function Checkout({
                     <Lock size={14} className="mt-0.5 shrink-0 text-[#5A67F5]" />
                     <span>
                       Ao clicar em <strong>Pagar agora</strong>, enviaremos uma notificação{" "}
-                      <strong>USSD</strong> real pela Débito Pay para o número indicado. Introduza o
-                      seu <strong>PIN</strong> diretamente no ecrã oficial da operadora.
+                      <strong>USSD</strong> pela FirstReach para o número indicado. Introduza o seu{" "}
+                      <strong>PIN</strong> diretamente no ecrã oficial da operadora.
                     </span>
                   </div>
                 </CardSection>
@@ -1065,7 +1119,7 @@ export function Checkout({
                     A enviar notificação USSD…
                   </h2>
                   <p className="mt-2 text-sm leading-relaxed text-slate-500">
-                    Estamos a ligar à carteira {method ? methodLabel(method) : ""} via Débito Pay
+                    Estamos a ligar à carteira {method ? methodLabel(method) : ""} via FirstReach
                     para o número +258 {formatMozNumber(phone)}.
                   </p>
                 </div>
@@ -1080,13 +1134,22 @@ export function Checkout({
                     <Smartphone size={30} />
                   </div>
 
-                  <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-[#F9FAFE] px-3 py-1.5">
-                    <img
-                      src={methodLogo(method)}
-                      alt={methodLabel(method)}
-                      className="h-5 w-auto object-contain"
-                    />
-                    <span className="text-xs font-bold text-slate-800">{methodLabel(method)}</span>
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                    <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-[#F9FAFE] px-3 py-1.5">
+                      <img
+                        src={methodLogo(method)}
+                        alt={methodLabel(method)}
+                        className="h-5 w-auto object-contain"
+                      />
+                      <span className="text-xs font-bold text-slate-800">
+                        {methodLabel(method)}
+                      </span>
+                    </div>
+                    {isSandbox && (
+                      <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800">
+                        Modo teste (Sandbox)
+                      </span>
+                    )}
                   </div>
 
                   <h2 className="mt-4 text-xl font-extrabold tracking-tight text-slate-900">
@@ -1217,9 +1280,16 @@ export function Checkout({
                     <strong className="text-emerald-700">entre 5 minutos a 30 minutos</strong>.
                   </p>
 
-                  <div className="mx-auto mt-4 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-1.5 text-xs font-semibold text-emerald-700">
-                    <Clock size={14} aria-hidden="true" />
-                    <span>Prazo de envio: {deliveryWindow}</span>
+                  <div className="mx-auto mt-4 flex flex-wrap items-center justify-center gap-2">
+                    <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-1.5 text-xs font-semibold text-emerald-700">
+                      <Clock size={14} aria-hidden="true" />
+                      <span>Prazo de envio: {deliveryWindow}</span>
+                    </div>
+                    {isSandbox && (
+                      <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
+                        Pagamento simulado (Sandbox)
+                      </span>
+                    )}
                   </div>
                 </section>
 
@@ -1300,7 +1370,7 @@ export function Checkout({
               {step === "payment" && (
                 <button
                   type="button"
-                  onClick={() => void sendUssdPrompt()}
+                  onClick={() => void sendUssdPrompt({ isRetry: Boolean(orderRefRef.current) })}
                   className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#5A67F5] px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#4956E4]"
                 >
                   <span>Pagar agora</span>
