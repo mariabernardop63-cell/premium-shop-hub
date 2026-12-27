@@ -20,8 +20,11 @@ import { useAuth } from "@/components/auth-provider";
 import { GoogleG } from "@/components/google-g";
 import { CartDialog, WelcomeHeaderShell } from "@/components/welcome-shell";
 import { useCart } from "@/lib/cart";
+import { formatMozInput, normalizeMozInput } from "@/lib/checkout";
 import { sendSignupOtpEmail, verifySignupOtpAndCreate } from "@/lib/email-auth.server";
+import { isPhoneComplete, phoneHint } from "@/lib/phone";
 import { SITE_URL } from "@/lib/seo";
+import { WhatsAppIcon } from "@/components/brand-icons";
 
 export const Route = createFileRoute("/criar-conta")({
   head: () => ({
@@ -51,6 +54,7 @@ function CriarContaPage() {
   const [step, setStep] = useState<Step>("method");
   const [email, setEmail] = useState("");
   const [playerName, setPlayerName] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -101,6 +105,13 @@ function CriarContaPage() {
       setError("Introduza o seu nome de jogador (mínimo de 2 caracteres).");
       return;
     }
+    if (!isPhoneComplete(whatsapp)) {
+      setError(
+        phoneHint(whatsapp) ??
+          "Introduza um número de WhatsApp válido de Moçambique (9 dígitos, 82 a 88).",
+      );
+      return;
+    }
     setStep("password");
   };
 
@@ -121,10 +132,11 @@ function CriarContaPage() {
       return;
     }
 
+    const formattedWhatsApp = `+258${whatsapp}`;
     setBusy(true);
     // Tenta primeiro envio direto via Resend (alphagamer.online)
     const resendResult = await sendSignupOtpEmail({
-      data: { email: email.trim(), name: playerName.trim() },
+      data: { email: email.trim(), name: playerName.trim(), whatsapp: formattedWhatsApp },
     });
 
     if (resendResult.configured) {
@@ -146,6 +158,7 @@ function CriarContaPage() {
       name: playerName.trim(),
       email: email.trim(),
       password,
+      phone: formattedWhatsApp,
     });
     setBusy(false);
 
@@ -182,6 +195,7 @@ function CriarContaPage() {
         data: {
           email: email.trim(),
           name: playerName.trim(),
+          whatsapp: `+258${whatsapp}`,
           password,
           code: clean,
           challengeToken: otpChallenge,
@@ -226,7 +240,7 @@ function CriarContaPage() {
     setBusy(true);
     if (otpChallenge) {
       const resendResult = await sendSignupOtpEmail({
-        data: { email: email.trim(), name: playerName.trim() },
+        data: { email: email.trim(), name: playerName.trim(), whatsapp: `+258${whatsapp}` },
       });
       setBusy(false);
       if (!resendResult.ok || !resendResult.challengeToken) {
@@ -527,6 +541,38 @@ function CriarContaPage() {
                           </div>
                         </div>
 
+                        <div>
+                          <label
+                            htmlFor="reg-whatsapp"
+                            className="mb-1.5 flex items-center justify-between text-xs font-semibold text-slate-700"
+                          >
+                            <span>Número de WhatsApp</span>
+                            <span className="text-[11px] font-medium text-rose-500">
+                              Obrigatório
+                            </span>
+                          </label>
+                          <div className="relative flex items-center">
+                            <span className="pointer-events-none absolute left-3.5 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500">
+                              <WhatsAppIcon size={15} className="text-[#25D366]" />
+                              <span>+258</span>
+                            </span>
+                            <input
+                              id="reg-whatsapp"
+                              type="tel"
+                              inputMode="numeric"
+                              autoComplete="tel-national"
+                              required
+                              value={formatMozInput(whatsapp)}
+                              onChange={(e) => setWhatsapp(normalizeMozInput(e.target.value))}
+                              placeholder="Ex.: 84 123 4567"
+                              className="h-11 w-full rounded-xl border border-slate-200 bg-[#F6F7FC] pl-[4.9rem] pr-3.5 font-mono text-[15px] font-semibold tracking-wide text-slate-900 outline-none transition-colors placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 focus:border-[#5A67F5] focus:bg-white"
+                            />
+                          </div>
+                          <p className="mt-1 text-[11px] text-slate-400">
+                            Usado para envio rápido dos códigos e acompanhamento dos pedidos.
+                          </p>
+                        </div>
+
                         {error && (
                           <p
                             role="alert"
@@ -573,7 +619,9 @@ function CriarContaPage() {
                         <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F6F7FC] px-3.5 py-2.5 text-xs">
                           <div className="min-w-0">
                             <p className="truncate font-bold text-slate-800">{playerName}</p>
-                            <p className="truncate text-slate-500">{email}</p>
+                            <p className="truncate text-slate-500">
+                              {email} · +258 {formatMozInput(whatsapp)}
+                            </p>
                           </div>
                           <button
                             type="button"

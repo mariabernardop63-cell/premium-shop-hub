@@ -51,6 +51,9 @@ export function orderTimestamp(): string {
   });
 }
 
+export const PLAYER_ID_MIN = 7;
+export const PLAYER_ID_MAX = 20;
+
 export function methodLabel(method: PayMethod): string {
   if (method === "mpesa") return "M-Pesa";
   if (method === "emola") return "e-Mola";
@@ -61,6 +64,12 @@ export function methodOperator(method: PayMethod): string {
   if (method === "mpesa") return "Vodacom · 84 / 85";
   if (method === "emola") return "Movitel · 86 / 87 / 88";
   return "Tmcel · 82 / 83";
+}
+
+export function methodOperatorName(method: PayMethod): string {
+  if (method === "mpesa") return "Vodacom";
+  if (method === "emola") return "Movitel";
+  return "Tmcel";
 }
 
 export function methodMinAmount(method: PayMethod): number {
@@ -74,13 +83,41 @@ export function methodPrefixes(method: PayMethod): readonly string[] {
   return ["82", "83"];
 }
 
+/** Limpa entradas coladas (+258, 00258, espaços, 0 inicial) e devolve até 9 dígitos locais. */
+export function normalizeMozInput(raw: string): string {
+  let digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("00258")) digits = digits.slice(5);
+  else if (digits.length > 9 && digits.startsWith("258")) digits = digits.slice(3);
+  else if (digits.length === 10 && digits.startsWith("0")) digits = digits.slice(1);
+  return digits.slice(0, 9);
+}
+
+/** Formata visualmente como "84 123 4567". */
+export function formatMozInput(raw: string): string {
+  const clean = normalizeMozInput(raw);
+  if (clean.length <= 2) return clean;
+  if (clean.length <= 5) return `${clean.slice(0, 2)} ${clean.slice(2)}`;
+  return `${clean.slice(0, 2)} ${clean.slice(2, 5)} ${clean.slice(5)}`;
+}
+
+/** Deteta automaticamente a carteira móvel pelos primeiros 2 dígitos moçambicanos. */
+export function detectPayMethod(raw: string): PayMethod | null {
+  const digits = normalizeMozInput(raw);
+  if (digits.length < 2) return null;
+  const prefix = digits.slice(0, 2);
+  if (prefix === "84" || prefix === "85") return "mpesa";
+  if (prefix === "86" || prefix === "87" || prefix === "88") return "emola";
+  if (prefix === "82" || prefix === "83") return "mkesh";
+  return null;
+}
+
 function formatPrefixList(prefixes: readonly string[]): string {
   if (prefixes.length <= 1) return prefixes.join("");
   return `${prefixes.slice(0, -1).join(", ")} ou ${prefixes[prefixes.length - 1]}`;
 }
 
 export function validateMethodPhone(method: PayMethod, rawDigits: string): string | null {
-  const digits = rawDigits.replace(/\D/g, "");
+  const digits = normalizeMozInput(rawDigits);
   if (digits.length === 0) return null;
   if (digits.length >= 2) {
     const prefix = digits.slice(0, 2);
@@ -93,6 +130,97 @@ export function validateMethodPhone(method: PayMethod, rawDigits: string): strin
     return `Introduza os 9 dígitos do número ${methodLabel(method)}.`;
   }
   return null;
+}
+
+export function validatePlayerId(
+  raw: string,
+  numericOnly: boolean,
+): { ok: boolean; error: string | null } {
+  const value = raw.trim();
+  if (value.length === 0) {
+    return {
+      ok: false,
+      error: `Dados incorretos. Introduza entre ${PLAYER_ID_MIN} e ${PLAYER_ID_MAX} ${numericOnly ? "dígitos" : "caracteres"}.`,
+    };
+  }
+  if (numericOnly && !/^\d+$/.test(value)) {
+    return {
+      ok: false,
+      error: "Dados incorretos. Use apenas números no ID do jogador.",
+    };
+  }
+  if (value.length < PLAYER_ID_MIN || value.length > PLAYER_ID_MAX) {
+    return {
+      ok: false,
+      error: `Dados incorretos. O ID deve ter entre ${PLAYER_ID_MIN} e ${PLAYER_ID_MAX} ${numericOnly ? "dígitos" : "caracteres"}.`,
+    };
+  }
+  return { ok: true, error: null };
+}
+
+export function classifyPaymentFailure(reason?: string | null): {
+  title: string;
+  detail: string;
+  kind: "cancel" | "insufficient" | "pin" | "timeout" | "sandbox" | "generic";
+} {
+  const text = String(reason ?? "").toLowerCase();
+  if (text.includes("sandbox_declined") || text.includes("0000")) {
+    return {
+      kind: "sandbox",
+      title: "Pagamento recusado (Sandbox)",
+      detail: "O número terminado em 0000 simula uma falha no modo de teste da FirstReach.",
+    };
+  }
+  if (
+    text.includes("tempo") ||
+    text.includes("timeout") ||
+    text.includes("expired") ||
+    text.includes("expir")
+  ) {
+    return {
+      kind: "timeout",
+      title: "Tempo esgotado",
+      detail:
+        "Não recebemos a confirmação do PIN em 2 minutos. Nenhuma cobrança foi confirmada — tente novamente.",
+    };
+  }
+  if (
+    text.includes("cancel") ||
+    text.includes("reject") ||
+    text.includes("declined") ||
+    text.includes("rejeit")
+  ) {
+    return {
+      kind: "cancel",
+      title: "Transação cancelada",
+      detail:
+        "O pagamento foi cancelado ou rejeitado no telemóvel. Pode tentar novamente quando quiser.",
+    };
+  }
+  if (text.includes("insufficient") || text.includes("saldo") || text.includes("funds")) {
+    return {
+      kind: "insufficient",
+      title: "Saldo insuficiente",
+      detail:
+        "A carteira móvel indicada não tem saldo suficiente para concluir este pagamento. Carregue o saldo e tente novamente.",
+    };
+  }
+  if (text.includes("pin") || text.includes("password") || text.includes("senha")) {
+    return {
+      kind: "pin",
+      title: "PIN incorreto ou recusado",
+      detail:
+        "A operadora recusou a confirmação do PIN. Verifique o código e envie uma nova tentativa.",
+    };
+  }
+  return {
+    kind: "generic",
+    title: "Pagamento falhou",
+    detail:
+      reason && reason.trim()
+        ? reason.trim()
+        : "A transação não pôde ser concluída na operadora. Verifique o número e o saldo e tente novamente.",
+  };
 }
 
 export function methodLogo(method: PayMethod): string {

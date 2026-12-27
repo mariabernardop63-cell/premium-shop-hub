@@ -20,22 +20,31 @@ import {
   Truck,
   User,
   X,
+  XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { WhatsAppIcon } from "@/components/brand-icons";
 import type { CheckoutItem, PayMethod } from "@/lib/checkout";
 import {
+  PLAYER_ID_MAX,
+  PLAYER_ID_MIN,
   SUPPORT_WHATSAPP_DIGITS,
+  classifyPaymentFailure,
+  detectPayMethod,
   formatMT,
+  formatMozInput,
   leadTime,
   makeReference,
   methodLabel,
   methodLogo,
   methodMinAmount,
   methodOperator,
+  methodOperatorName,
+  normalizeMozInput,
   orderTimestamp,
   validateMethodPhone,
+  validatePlayerId,
 } from "@/lib/checkout";
 import { checkFirstReachPaymentStatus, initiateFirstReachPayment } from "@/lib/firstreach.server";
 import { gameIdField, isGiftCard as isGiftCardGroup } from "@/lib/game-ids";
@@ -49,10 +58,10 @@ import {
   shippingFor,
 } from "@/lib/mozambique";
 import { parseMT } from "@/lib/format";
-import { PHONE_DIGITS, isPhoneComplete, normalizePhone, phoneHint } from "@/lib/phone";
+import { isPhoneComplete, phoneHint } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
-type Step = "details" | "payment" | "sending_ussd" | "ussd" | "confirming" | "done";
+type Step = "details" | "payment" | "sending_ussd" | "ussd" | "confirming" | "failed" | "done";
 
 const STEP_INDEX: Record<Step, number> = {
   details: 0,
@@ -60,22 +69,41 @@ const STEP_INDEX: Record<Step, number> = {
   sending_ussd: 1,
   ussd: 2,
   confirming: 2,
+  failed: 2,
   done: 3,
 };
 
 const PAY_METHODS: PayMethod[] = ["mpesa", "emola", "mkesh"];
-const MAX_POLL_ATTEMPTS = 18; // ~90s a cada 5s (conforme docs FirstReach)
+const USSD_TIMEOUT_SECONDS = 120; // 2 minutos
+const POLL_INTERVAL_MS = 5000; // consulta a cada 5s
+const FIRSTREACH_SITE_URL = "https://www.firstreach.site";
 
 const fieldClass =
   "h-11 w-full rounded-xl border border-slate-200 bg-[#F8F9FD] px-3.5 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#5A67F5] focus:bg-white focus:ring-2 focus:ring-[#5A67F5]/15";
 
 const selectClass = cn(fieldClass, "cursor-pointer appearance-none pr-9");
 
-function formatMozNumber(digits: string): string {
-  const clean = digits.replace(/\D/g, "").slice(0, 9);
-  if (clean.length <= 2) return clean;
-  if (clean.length <= 5) return `${clean.slice(0, 2)} ${clean.slice(2)}`;
-  return `${clean.slice(0, 2)} ${clean.slice(2, 5)} ${clean.slice(5)}`;
+function formatCountdown(seconds: number): string {
+  const clamped = Math.max(0, Math.floor(seconds));
+  const m = String(Math.floor(clamped / 60)).padStart(2, "0");
+  const s = String(clamped % 60).padStart(2, "0");
+  return `${m}:${s}`;
+}
+
+function FirstReachAttribution({ className }: { className?: string }) {
+  return (
+    <p className={cn("text-xs text-slate-500", className)}>
+      Pagamento processado pela{" "}
+      <a
+        href={FIRSTREACH_SITE_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="font-semibold text-[#0045F5] underline decoration-[#0045F5]/40 underline-offset-2 transition-colors hover:text-[#0034BD] hover:decoration-[#0034BD]"
+      >
+        FirstReach
+      </a>
+    </p>
+  );
 }
 
 function Select({
@@ -216,10 +244,17 @@ export function Checkout({
   const [gameId, setGameId] = useState("");
   const [zoneId, setZoneId] = useState("");
   const [method, setMethod] = useState<PayMethod | "">("");
+  const [autoDetectedMethod, setAutoDetectedMethod] = useState<PayMethod | null>(null);
   const [phone, setPhone] = useState("");
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendNotice, setResendNotice] = useState("");
   const [payError, setPayError] = useState<string | null>(null);
+  const [failureInfo, setFailureInfo] = useState<{
+    title: string;
+    detail: string;
+    kind: "cancel" | "insufficient" | "pin" | "timeout" | "sandbox" | "generic";
+  } | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState(USSD_TIMEOUT_SECONDS);
   const [notConfigured, setNotConfigured] = useState(false);
   const [isSandbox, setIsSandbox] = useState(false);
   const [paymentId, setPaymentId] = useState("");
@@ -229,9 +264,10 @@ export function Checkout({
   const [checkingNow, setCheckingNow] = useState(false);
   const [pollStatusMsg, setPollStatusMsg] = useState("");
   const [detailsAttempted, setDetailsAttempted] = useState(false);
+  const [gameIdTouched, setGameIdTouched] = useState(false);
   const [paymentAttempted, setPaymentAttempted] = useState(false);
   const pollTimer = useRef<number | undefined>(undefined);
-  const pollCount = useRef(0);
+  const countdownTimer = useRef<number | undefined>(undefined);
   const orderRefRef = useRef("");
   const attemptRef = useRef(1);
 
@@ -248,10 +284,13 @@ export function Checkout({
     setGameId("");
     setZoneId("");
     setMethod("");
+    setAutoDetectedMethod(null);
     setPhone("");
     setResendCooldown(0);
     setResendNotice("");
     setPayError(null);
+    setFailureInfo(null);
+    setSecondsLeft(USSD_TIMEOUT_SECONDS);
     setNotConfigured(false);
     setIsSandbox(false);
     setPaymentId("");
@@ -261,11 +300,14 @@ export function Checkout({
     setCheckingNow(false);
     setPollStatusMsg("");
     setDetailsAttempted(false);
+    setGameIdTouched(false);
     setPaymentAttempted(false);
-    pollCount.current = 0;
     orderRefRef.current = "";
     attemptRef.current = 1;
-    return () => window.clearInterval(pollTimer.current);
+    return () => {
+      window.clearInterval(pollTimer.current);
+      window.clearInterval(countdownTimer.current);
+    };
   }, [open, item]);
 
   useEffect(() => {
@@ -297,7 +339,13 @@ export function Checkout({
 
   const nameOk = hasAccount || typedName.length >= 2;
   const emailOk = hasAccount || typedEmail === "" || /.+@.+\..+/.test(typedEmail);
-  const gameIdOk = isGiftCard || !gameIdFieldSpec || gameId.trim().length >= 2;
+  const isNumericGameId = Boolean(gameIdFieldSpec && !gameIdFieldSpec.prefix);
+  const requiresGameId = item?.kind === "recharge" && !isGiftCard;
+  const playerIdValidation = requiresGameId
+    ? validatePlayerId(gameId, isNumericGameId)
+    : { ok: true, error: null };
+  const gameIdOk = playerIdValidation.ok;
+  const showGameIdError = requiresGameId && !gameIdOk && (detailsAttempted || gameIdTouched);
   const zoneOk = isGiftCard || !gameIdFieldSpec?.second || zoneId.trim().length > 0;
   const locationOk =
     !needsShipping ||
@@ -320,7 +368,31 @@ export function Checkout({
   const stopPolling = useCallback(() => {
     window.clearInterval(pollTimer.current);
     pollTimer.current = undefined;
+    window.clearInterval(countdownTimer.current);
+    countdownTimer.current = undefined;
   }, []);
+
+  const showFailure = useCallback(
+    (reason?: string | null) => {
+      stopPolling();
+      setPollStatusMsg("");
+      setPayError(null);
+      setFailureInfo(classifyPaymentFailure(reason));
+      setStep("failed");
+    },
+    [stopPolling],
+  );
+
+  const handlePhoneChange = (raw: string) => {
+    const clean = normalizeMozInput(raw);
+    setPhone(clean);
+    setPayError(null);
+    const detected = detectPayMethod(clean);
+    setAutoDetectedMethod(detected);
+    if (detected) {
+      setMethod(detected);
+    }
+  };
 
   const checkStatusOnce = useCallback(
     async (opts?: { manual?: boolean }) => {
@@ -346,47 +418,46 @@ export function Checkout({
         stopPolling();
         setPlacedAt(orderTimestamp());
         setPayError(null);
+        setFailureInfo(null);
         setStep("done");
         return;
       }
 
       if (res.status === "failed") {
-        stopPolling();
-        setPayError(
-          res.failureReason
-            ? `Pagamento não concluído (${res.failureReason}). Verifique o número e o saldo e tente novamente.`
-            : "O pagamento não foi confirmado ou foi cancelado na operadora. Verifique o saldo e tente novamente.",
-        );
-        setPollStatusMsg("");
+        showFailure(res.failureReason || res.error || "failed");
         return;
       }
 
       if (opts?.manual) {
         setPollStatusMsg(
-          "Ainda a aguardar confirmação do PIN na operadora. Assim que aprovar no telemóvel, esta janela atualiza automaticamente.",
+          "Ainda a aguardar confirmação do PIN no telemóvel. Assim que aprovar ou cancelar, atualiza automaticamente.",
         );
       }
     },
-    [reference, paymentId, method, stopPolling],
+    [reference, paymentId, method, stopPolling, showFailure],
   );
 
-  // Polling automático a cada 5s (até ~90s) enquanto o utilizador aprova o USSD Push.
+  // Polling real (a cada 5s) + contador regressivo de 2 minutos (120s).
   useEffect(() => {
     if (step !== "ussd" || !paymentId) return;
-    pollCount.current = 0;
+
+    setSecondsLeft(USSD_TIMEOUT_SECONDS);
+    countdownTimer.current = window.setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          showFailure("timeout");
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
     pollTimer.current = window.setInterval(() => {
-      pollCount.current += 1;
-      if (pollCount.current > MAX_POLL_ATTEMPTS) {
-        stopPolling();
-        setPollStatusMsg(
-          "Se já confirmou o PIN no telemóvel, clique em «Verificar confirmação» abaixo.",
-        );
-        return;
-      }
       void checkStatusOnce();
-    }, 5000);
+    }, POLL_INTERVAL_MS);
+
     return () => stopPolling();
-  }, [step, paymentId, checkStatusOnce, stopPolling]);
+  }, [step, paymentId, checkStatusOnce, stopPolling, showFailure]);
 
   const close = (next: boolean) => {
     stopPolling();
@@ -396,10 +467,12 @@ export function Checkout({
   const goToPayment = () => {
     if (!detailsOk) {
       setDetailsAttempted(true);
+      setGameIdTouched(true);
       return;
     }
     setPaymentAttempted(false);
     setPayError(null);
+    setFailureInfo(null);
     setNotConfigured(false);
     setStep("payment");
   };
@@ -410,6 +483,7 @@ export function Checkout({
       return;
     }
     setPayError(null);
+    setFailureInfo(null);
     setNotConfigured(false);
     setResendNotice("");
     setPollStatusMsg("");
@@ -472,6 +546,10 @@ export function Checkout({
     }
 
     if (!res.ok) {
+      if (res.status === "failed") {
+        showFailure(res.failureReason || res.error || "failed");
+        return;
+      }
       setPayError(
         res.error ??
           "Não foi possível enviar a notificação USSD. Verifique o número e tente novamente.",
@@ -487,6 +565,7 @@ export function Checkout({
     }
 
     setResendCooldown(30);
+    setSecondsLeft(USSD_TIMEOUT_SECONDS);
     setStep("ussd");
   };
 
@@ -494,7 +573,7 @@ export function Checkout({
     if (resendCooldown > 0) return;
     stopPolling();
     await sendUssdPrompt({ isRetry: true });
-    setResendNotice("Nova notificação USSD enviada para o seu telemóvel.");
+    setResendNotice("Nova notificação USSD enviada.");
   };
 
   if (!item) return null;
@@ -512,7 +591,7 @@ export function Checkout({
       ? ([[gameIdFieldSpec.label, gameId.trim()]] as [string, string][])
       : []),
     ["Método", method ? methodLabel(method) : "—"],
-    ["Número", `+258 ${formatMozNumber(phone)}`],
+    ["Número", `+258 ${formatMozInput(phone)}`],
     ...(gatewayRef ? ([["Ref. Operadora", gatewayRef]] as [string, string][]) : []),
     ...(needsShipping
       ? ([
@@ -547,9 +626,20 @@ export function Checkout({
 
           {/* Cabeçalho limpo em fundo branco */}
           <header className="flex shrink-0 items-center gap-3 border-b border-slate-100 bg-white px-5 py-4">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#5A67F5]/10 text-[#5A67F5]">
+            <span
+              className={cn(
+                "grid size-10 shrink-0 place-items-center rounded-xl",
+                step === "done"
+                  ? "bg-emerald-50 text-emerald-600"
+                  : step === "failed"
+                    ? "bg-rose-50 text-rose-600"
+                    : "bg-[#5A67F5]/10 text-[#5A67F5]",
+              )}
+            >
               {step === "done" ? (
-                <CheckCircle2 size={20} className="text-emerald-600" />
+                <CheckCircle2 size={20} />
+              ) : step === "failed" ? (
+                <XCircle size={20} />
               ) : step === "payment" || step === "sending_ussd" || step === "ussd" ? (
                 <ShieldCheck size={20} />
               ) : (
@@ -564,7 +654,9 @@ export function Checkout({
                     ? "Método de pagamento"
                     : step === "ussd" || step === "confirming"
                       ? "Confirmação USSD"
-                      : "Pagamento concluído"}
+                      : step === "failed"
+                        ? (failureInfo?.title ?? "Pagamento falhou")
+                        : "Pagamento concluído"}
               </p>
               <p className="mt-0.5 truncate text-xs text-slate-500">{item.name}</p>
             </div>
@@ -591,6 +683,7 @@ export function Checkout({
                         "h-1.5 w-full rounded-full transition-colors",
                         active ? "bg-[#5A67F5]" : "bg-slate-200",
                         step === "done" && "bg-emerald-500",
+                        step === "failed" && active && "bg-rose-500",
                       )}
                     />
                     <p
@@ -598,6 +691,7 @@ export function Checkout({
                         "truncate text-[10px] font-semibold uppercase tracking-wide",
                         current ? "text-[#5A67F5]" : active ? "text-slate-700" : "text-slate-400",
                         step === "done" && current && "text-emerald-600",
+                        step === "failed" && current && "text-rose-600",
                       )}
                     >
                       {label}
@@ -727,25 +821,48 @@ export function Checkout({
                           <input
                             id="co-game-id"
                             value={gameId}
-                            onChange={(event) => setGameId(event.target.value.slice(0, 32))}
+                            onChange={(event) => {
+                              const raw = event.target.value;
+                              const next = isNumericGameId
+                                ? raw.replace(/\D/g, "").slice(0, PLAYER_ID_MAX)
+                                : raw.slice(0, PLAYER_ID_MAX);
+                              setGameId(next);
+                            }}
+                            onBlur={() => setGameIdTouched(true)}
                             placeholder={gameIdFieldSpec.placeholder}
-                            inputMode={gameIdFieldSpec.prefix ? "text" : "numeric"}
-                            maxLength={32}
-                            aria-invalid={detailsAttempted && !gameIdOk}
+                            inputMode={isNumericGameId ? "numeric" : "text"}
+                            minLength={PLAYER_ID_MIN}
+                            maxLength={PLAYER_ID_MAX}
+                            aria-invalid={showGameIdError}
                             className={cn(
                               fieldClass,
-                              detailsAttempted &&
-                                !gameIdOk &&
+                              isNumericGameId && "font-mono tracking-wide",
+                              showGameIdError &&
                                 "border-rose-400 focus:border-rose-500 focus:ring-rose-500/15",
                             )}
                           />
                         </Labeled>
-                        {detailsAttempted && !gameIdOk && (
-                          <p role="alert" className="-mt-1.5 text-xs font-medium text-rose-600">
-                            Por favor, indique o seu {gameIdFieldSpec.label.toLowerCase()}.
-                          </p>
-                        )}
-                        <p className="-mt-1 flex items-start gap-2 rounded-xl bg-[#F6F7FC] px-3 py-2 text-xs leading-relaxed text-slate-500">
+                        <div className="-mt-1.5 flex items-center justify-between gap-2 text-[11px]">
+                          {showGameIdError ? (
+                            <p role="alert" className="font-semibold text-rose-600">
+                              {playerIdValidation.error ?? "Dados incorretos."}
+                            </p>
+                          ) : (
+                            <span className="text-slate-400">
+                              Entre {PLAYER_ID_MIN} e {PLAYER_ID_MAX}{" "}
+                              {isNumericGameId ? "dígitos" : "caracteres"}
+                            </span>
+                          )}
+                          <span
+                            className={cn(
+                              "shrink-0 font-mono tabular-nums",
+                              gameIdOk ? "text-emerald-600" : "text-slate-400",
+                            )}
+                          >
+                            {gameId.trim().length}/{PLAYER_ID_MAX}
+                          </span>
+                        </div>
+                        <p className="-mt-0.5 flex items-start gap-2 rounded-xl bg-[#F6F7FC] px-3 py-2 text-xs leading-relaxed text-slate-500">
                           <ShieldCheck
                             size={14}
                             className="mt-0.5 shrink-0 text-[#5A67F5]"
@@ -776,16 +893,35 @@ export function Checkout({
                         )}
                       </>
                     ) : (
-                      <Labeled label="ID do jogador ou Username" htmlFor="co-game-id">
-                        <input
-                          id="co-game-id"
-                          value={gameId}
-                          onChange={(event) => setGameId(event.target.value.slice(0, 32))}
-                          placeholder="Indique o ID ou nome de utilizador"
-                          maxLength={32}
-                          className={fieldClass}
-                        />
-                      </Labeled>
+                      <>
+                        <Labeled label="ID do jogador ou Username" htmlFor="co-game-id">
+                          <input
+                            id="co-game-id"
+                            value={gameId}
+                            onChange={(event) =>
+                              setGameId(event.target.value.slice(0, PLAYER_ID_MAX))
+                            }
+                            onBlur={() => setGameIdTouched(true)}
+                            placeholder="Ex.: 1234567890"
+                            minLength={PLAYER_ID_MIN}
+                            maxLength={PLAYER_ID_MAX}
+                            aria-invalid={showGameIdError}
+                            className={cn(
+                              fieldClass,
+                              showGameIdError &&
+                                "border-rose-400 focus:border-rose-500 focus:ring-rose-500/15",
+                            )}
+                          />
+                        </Labeled>
+                        {showGameIdError && (
+                          <p
+                            role="alert"
+                            className="-mt-1.5 text-[11px] font-semibold text-rose-600"
+                          >
+                            {playerIdValidation.error ?? "Dados incorretos."}
+                          </p>
+                        )}
+                      </>
                     )}
                   </CardSection>
                 )}
@@ -961,7 +1097,78 @@ export function Checkout({
                 )}
 
                 <CardSection
-                  title="Escolha a carteira móvel"
+                  title="Número para pagamento"
+                  icon={<Smartphone size={15} />}
+                  hint={
+                    method
+                      ? `${methodLabel(method)} · ${methodOperatorName(method)}`
+                      : "Deteção automática"
+                  }
+                >
+                  <Labeled
+                    label="Número de telemóvel (identifica a operadora automaticamente)"
+                    htmlFor="co-pay-phone"
+                  >
+                    <div className="relative flex items-center">
+                      <span className="pointer-events-none absolute left-3.5 text-sm font-bold text-slate-500">
+                        +258
+                      </span>
+                      <input
+                        id="co-pay-phone"
+                        value={formatMozInput(phone)}
+                        onChange={(event) => handlePhoneChange(event.target.value)}
+                        inputMode="numeric"
+                        autoComplete="tel-national"
+                        placeholder="Ex.: 84 123 4567"
+                        aria-invalid={(paymentAttempted || phone.length > 0) && !phoneOk}
+                        className={cn(
+                          fieldClass,
+                          "pl-14 pr-24 font-mono text-[15px] font-semibold tracking-wider placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:tracking-normal",
+                          (paymentAttempted || phone.length > 0) &&
+                            !phoneOk &&
+                            "border-rose-400 focus:border-rose-500 focus:ring-rose-500/15",
+                          autoDetectedMethod &&
+                            phoneOk &&
+                            "border-emerald-400 focus:border-emerald-500 focus:ring-emerald-500/15",
+                        )}
+                      />
+                      {autoDetectedMethod && (
+                        <span className="pointer-events-none absolute right-2.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-800 shadow-2xs">
+                          <img
+                            src={methodLogo(autoDetectedMethod)}
+                            alt={methodLabel(autoDetectedMethod)}
+                            className="h-3.5 w-auto object-contain"
+                          />
+                          <span>{methodLabel(autoDetectedMethod)}</span>
+                        </span>
+                      )}
+                    </div>
+                  </Labeled>
+
+                  {autoDetectedMethod && phoneOk ? (
+                    <p
+                      role="status"
+                      className="-mt-1 inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700"
+                    >
+                      <Check size={13} strokeWidth={2.5} aria-hidden="true" />
+                      <span>
+                        {methodLabel(autoDetectedMethod)} ({methodOperatorName(autoDetectedMethod)})
+                        selecionado automaticamente.
+                      </span>
+                    </p>
+                  ) : (paymentAttempted || phone.length > 0) && !phoneOk && phoneError ? (
+                    <p role="alert" className="-mt-1 text-xs font-medium text-rose-600">
+                      {phoneError}
+                    </p>
+                  ) : (
+                    <p className="-mt-1 text-[11px] text-slate-400">
+                      84/85 → M-Pesa · 86/87/88 → e-Mola · 82/83 → mKesh
+                    </p>
+                  )}
+                </CardSection>
+
+                <CardSection
+                  title="Carteira móvel"
                   icon={<CreditCard size={15} />}
                   hint="M-Pesa · e-Mola · mKesh"
                 >
@@ -976,11 +1183,14 @@ export function Checkout({
                           type="button"
                           onClick={() => {
                             setMethod(option);
+                            setAutoDetectedMethod(
+                              detectPayMethod(phone) === option ? option : null,
+                            );
                             setPayError(null);
                           }}
                           aria-pressed={active}
                           className={cn(
-                            "flex flex-col items-start gap-3 rounded-2xl border p-3.5 text-left transition-all",
+                            "flex flex-col items-start gap-2.5 rounded-2xl border p-3.5 text-left transition-all",
                             active
                               ? belowMin
                                 ? "border-amber-400 bg-amber-50/60 ring-2 ring-amber-400/20"
@@ -990,7 +1200,7 @@ export function Checkout({
                           )}
                         >
                           <div className="flex w-full items-center justify-between gap-2">
-                            <span className="grid h-10 w-16 place-items-center overflow-hidden rounded-lg border border-slate-100 bg-white p-1">
+                            <span className="grid h-9 w-14 place-items-center overflow-hidden rounded-lg border border-slate-100 bg-white p-1">
                               <img
                                 src={methodLogo(option)}
                                 alt={methodLabel(option)}
@@ -1032,7 +1242,7 @@ export function Checkout({
                   </div>
                   {paymentAttempted && !method && (
                     <p role="alert" className="text-xs font-medium text-rose-600">
-                      Escolha um método de pagamento (M-Pesa, e-Mola ou mKesh).
+                      Introduza o seu número ou escolha M-Pesa, e-Mola ou mKesh.
                     </p>
                   )}
                   {minAmountError && (
@@ -1043,193 +1253,132 @@ export function Checkout({
                       {minAmountError} Escolha outro método ou aumente a quantidade.
                     </p>
                   )}
-                </CardSection>
 
-                <CardSection
-                  title="Número para pagamento"
-                  icon={<Smartphone size={15} />}
-                  hint={method ? methodLabel(method) : "Moçambique"}
-                >
-                  <Labeled
-                    label={
-                      method
-                        ? `Número ${methodLabel(method)} que vai confirmar o pagamento`
-                        : "Número de telemóvel"
-                    }
-                    htmlFor="co-pay-phone"
-                  >
-                    <div className="relative flex items-center">
-                      <span className="pointer-events-none absolute left-3.5 text-sm font-bold text-slate-500">
-                        +258
-                      </span>
-                      <input
-                        id="co-pay-phone"
-                        value={phone}
-                        onChange={(event) => setPhone(normalizePhone(event.target.value))}
-                        inputMode="numeric"
-                        autoComplete="tel"
-                        maxLength={PHONE_DIGITS}
-                        placeholder={
-                          method === "mpesa"
-                            ? "84 000 0000"
-                            : method === "emola"
-                              ? "86 000 0000"
-                              : method === "mkesh"
-                                ? "82 000 0000"
-                                : "84 / 86 / 82 ..."
-                        }
-                        aria-invalid={(paymentAttempted || phone.length > 0) && !phoneOk}
-                        className={cn(
-                          fieldClass,
-                          "pl-14 font-mono text-[15px] font-semibold tracking-wider",
-                          (paymentAttempted || phone.length > 0) &&
-                            !phoneOk &&
-                            "border-rose-400 focus:border-rose-500 focus:ring-rose-500/15",
-                        )}
-                      />
-                    </div>
-                  </Labeled>
-
-                  {(paymentAttempted || phone.length > 0) && !phoneOk && phoneError && (
-                    <p role="alert" className="-mt-1.5 text-xs font-medium text-rose-600">
-                      {phoneError}
-                    </p>
-                  )}
-
-                  <div className="flex items-start gap-2.5 rounded-xl bg-[#F6F7FC] px-3.5 py-3 text-xs leading-relaxed text-slate-600">
-                    <Lock size={14} className="mt-0.5 shrink-0 text-[#5A67F5]" />
-                    <span>
-                      Ao clicar em <strong>Pagar agora</strong>, enviaremos uma notificação{" "}
-                      <strong>USSD</strong> pela FirstReach para o número indicado. Introduza o seu{" "}
-                      <strong>PIN</strong> diretamente no ecrã oficial da operadora.
+                  <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F6F7FC] px-3.5 py-2.5 text-xs text-slate-500">
+                    <span className="inline-flex items-center gap-2">
+                      <Lock size={13} className="shrink-0 text-[#5A67F5]" />
+                      <span>Confirme com o seu PIN no ecrã USSD da operadora.</span>
                     </span>
                   </div>
                 </CardSection>
+
+                <FirstReachAttribution className="pt-0.5 text-center" />
               </div>
             )}
 
             {/* Estado de transição */}
             {step === "sending_ussd" && (
               <div className="grid min-h-full place-items-center px-6 py-16">
-                <div className="max-w-sm rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-                  <span className="mx-auto grid size-16 place-items-center rounded-2xl bg-[#5A67F5]/10 text-[#5A67F5]">
-                    <Loader2 size={30} className="animate-spin" />
-                  </span>
+                <div className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+                  <div className="mx-auto grid size-16 place-items-center rounded-2xl border border-[#0045F5]/15 bg-[#0045F5]/[0.05] p-3 ring-8 ring-[#0045F5]/[0.04]">
+                    <img
+                      src="/assets/aistudio/Minimalist_Blue_Angular_F_Logo_56e59eb1.png"
+                      alt="FirstReach"
+                      className="size-full animate-pulse object-contain mix-blend-multiply"
+                    />
+                  </div>
                   <h2 className="mt-5 text-lg font-bold text-slate-900">
                     A enviar notificação USSD…
                   </h2>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-500">
-                    Estamos a ligar à carteira {method ? methodLabel(method) : ""} via FirstReach
-                    para o número +258 {formatMozNumber(phone)}.
+                  <p className="mt-1.5 text-sm leading-relaxed text-slate-500">
+                    {method ? methodLabel(method) : ""} · +258 {formatMozInput(phone)}
                   </p>
+                  <FirstReachAttribution className="mt-5" />
                 </div>
               </div>
             )}
 
-            {/* PASSO 3: Notificação USSD enviada — Aguardando confirmação real */}
+            {/* PASSO 3: Aguardar confirmação USSD (limpo, com logo FirstReach) */}
             {step === "ussd" && method && (
-              <div className="space-y-4 p-4 sm:p-5">
-                <section className="rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-[0_4px_18px_rgba(15,23,42,0.04)] sm:p-7">
-                  <div className="mx-auto flex size-16 items-center justify-center rounded-2xl bg-[#5A67F5]/10 text-[#5A67F5] ring-8 ring-[#5A67F5]/[0.05]">
-                    <Smartphone size={30} />
-                  </div>
+              <div className="grid min-h-full place-items-center p-4 sm:p-6">
+                <section className="w-full max-w-md rounded-3xl border border-slate-200 bg-white px-6 py-8 text-center shadow-[0_6px_24px_rgba(15,23,42,0.05)] sm:px-8">
+                  <a
+                    href={FIRSTREACH_SITE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Visitar site da FirstReach"
+                    className="relative mx-auto flex size-[76px] items-center justify-center rounded-2xl border border-[#0045F5]/15 bg-[#0045F5]/[0.04] p-4 shadow-xs transition-transform hover:scale-105"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-0 animate-ping rounded-2xl bg-[#0045F5]/10"
+                      style={{ animationDuration: "2.2s" }}
+                    />
+                    <img
+                      src="/assets/aistudio/Minimalist_Blue_Angular_F_Logo_56e59eb1.png"
+                      alt="FirstReach"
+                      className="relative z-10 size-full object-contain mix-blend-multiply"
+                    />
+                  </a>
 
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                    <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-[#F9FAFE] px-3 py-1.5">
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                    <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-[#F9FAFE] px-3 py-1">
                       <img
                         src={methodLogo(method)}
                         alt={methodLabel(method)}
-                        className="h-5 w-auto object-contain"
+                        className="h-4 w-auto object-contain"
                       />
                       <span className="text-xs font-bold text-slate-800">
                         {methodLabel(method)}
                       </span>
-                    </div>
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#5A67F5]/20 bg-[#5A67F5]/[0.06] px-3 py-1 font-mono text-xs font-bold text-[#4654EB] tabular-nums">
+                      <Clock size={12} aria-hidden="true" />
+                      <span>{formatCountdown(secondsLeft)}</span>
+                    </span>
                     {isSandbox && (
                       <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800">
-                        Modo teste (Sandbox)
+                        Sandbox
                       </span>
                     )}
                   </div>
 
-                  <h2 className="mt-4 text-xl font-extrabold tracking-tight text-slate-900">
-                    Notificação USSD enviada
+                  <h2 className="mt-5 text-xl font-extrabold tracking-tight text-slate-900">
+                    Confirme no seu telemóvel
                   </h2>
-                  <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-600">
-                    Enviámos uma notificação USSD para o número{" "}
+                  <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-slate-500">
+                    Introduza o seu <strong>PIN</strong> na janela USSD enviada para{" "}
                     <strong className="font-mono text-slate-900">
-                      +258 {formatMozNumber(phone)}
+                      +258 {formatMozInput(phone)}
                     </strong>
-                    . Por favor, confirme o pagamento introduzindo o seu <strong>PIN</strong> no
-                    telemóvel.
+                    .
                   </p>
 
-                  {reference && (
-                    <p className="mt-2 font-mono text-xs text-slate-400">Referência: {reference}</p>
-                  )}
+                  {/* Barra de progresso do tempo limite (2 min) */}
+                  <div className="mx-auto mt-5 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className="h-full rounded-full bg-[#0045F5] transition-all duration-1000 ease-linear"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, (secondsLeft / USSD_TIMEOUT_SECONDS) * 100))}%`,
+                      }}
+                    />
+                  </div>
 
-                  {payError && (
-                    <p
-                      role="alert"
-                      className="mx-auto mt-4 max-w-sm rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
-                    >
-                      {payError}
+                  {reference && (
+                    <p className="mt-3 font-mono text-[11px] text-slate-400">
+                      Ref.: {reference} · {formatMT(total)}
                     </p>
                   )}
 
-                  {pollStatusMsg && !payError && (
+                  {pollStatusMsg && (
                     <p
                       role="status"
-                      className="mx-auto mt-4 max-w-sm rounded-xl border border-[#5A67F5]/20 bg-[#5A67F5]/[0.05] px-3.5 py-2.5 text-xs font-medium text-[#4654EB]"
+                      className="mx-auto mt-4 max-w-xs rounded-xl border border-[#5A67F5]/20 bg-[#5A67F5]/[0.05] px-3 py-2 text-xs font-medium text-[#4654EB]"
                     >
                       {pollStatusMsg}
                     </p>
                   )}
 
-                  <div className="mx-auto mt-5 max-w-sm rounded-2xl border border-slate-200 bg-[#F6F7FC] p-4 text-left">
-                    <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                      Passos no seu telemóvel
-                    </p>
-                    <ol className="mt-2.5 space-y-2 text-xs text-slate-600">
-                      <li className="flex items-start gap-2.5">
-                        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#5A67F5] text-[10px] font-bold text-white">
-                          1
-                        </span>
-                        <span>
-                          Desbloqueie o ecrã e aguarde a janela USSD do {methodLabel(method)}.
-                        </span>
-                      </li>
-                      <li className="flex items-start gap-2.5">
-                        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#5A67F5] text-[10px] font-bold text-white">
-                          2
-                        </span>
-                        <span>
-                          Confirme o valor exato de{" "}
-                          <strong className="text-slate-900 tabular-nums">{formatMT(total)}</strong>{" "}
-                          com o seu <strong>PIN</strong>.
-                        </span>
-                      </li>
-                      <li className="flex items-start gap-2.5">
-                        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#5A67F5] text-[10px] font-bold text-white">
-                          3
-                        </span>
-                        <span>
-                          A confirmação atualiza automaticamente em segundos assim que aprovar.
-                        </span>
-                      </li>
-                    </ol>
-                  </div>
-
                   {resendNotice && (
                     <p
                       role="status"
-                      className="mx-auto mt-4 max-w-sm rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700"
+                      className="mx-auto mt-3 max-w-xs rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700"
                     >
                       {resendNotice}
                     </p>
                   )}
 
-                  <div className="mx-auto mt-5 flex max-w-sm flex-wrap items-center justify-center gap-3 text-xs">
+                  <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-xs">
                     <button
                       type="button"
                       onClick={() => void resendUssd()}
@@ -1238,9 +1387,7 @@ export function Checkout({
                     >
                       <RefreshCw size={13} />
                       <span>
-                        {resendCooldown > 0
-                          ? `Reenviar notificação (${resendCooldown}s)`
-                          : "Reenviar notificação USSD"}
+                        {resendCooldown > 0 ? `Reenviar (${resendCooldown}s)` : "Reenviar USSD"}
                       </span>
                     </button>
                     <span className="text-slate-300" aria-hidden="true">
@@ -1257,6 +1404,80 @@ export function Checkout({
                     >
                       Alterar número
                     </button>
+                    <span className="text-slate-300" aria-hidden="true">
+                      •
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => showFailure("Transação cancelada")}
+                      className="font-semibold text-rose-500 hover:text-rose-700"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+
+                  <div className="mt-6 border-t border-slate-100 pt-4">
+                    <FirstReachAttribution />
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {/* Estado dedicado de FALHA (cancelado, PIN incorreto, saldo insuficiente, tempo esgotado 2 min) */}
+            {step === "failed" && (
+              <div className="grid min-h-full place-items-center p-4 sm:p-6">
+                <section className="w-full max-w-md rounded-3xl border border-slate-200 bg-white px-6 py-8 text-center shadow-[0_6px_24px_rgba(15,23,42,0.05)] sm:px-8">
+                  <span
+                    className={cn(
+                      "mx-auto grid size-16 place-items-center rounded-full ring-8",
+                      failureInfo?.kind === "timeout"
+                        ? "bg-amber-50 text-amber-600 ring-amber-50/70"
+                        : "bg-rose-50 text-rose-600 ring-rose-50/70",
+                    )}
+                  >
+                    {failureInfo?.kind === "timeout" ? <Clock size={34} /> : <XCircle size={34} />}
+                  </span>
+
+                  <h2 className="mt-5 text-xl font-extrabold tracking-tight text-slate-900">
+                    {failureInfo?.title ?? "Pagamento falhou"}
+                  </h2>
+                  <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-slate-600">
+                    {failureInfo?.detail ??
+                      "Não foi possível concluir o pagamento. Tente novamente."}
+                  </p>
+
+                  {reference && (
+                    <p className="mt-4 inline-flex items-center rounded-full bg-slate-100 px-3 py-1 font-mono text-xs font-medium text-slate-500">
+                      Ref.: {reference} · {formatMT(total)}
+                    </p>
+                  )}
+
+                  <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFailureInfo(null);
+                        setPayError(null);
+                        setStep("payment");
+                      }}
+                      className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#5A67F5] px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#4956E4]"
+                    >
+                      <RefreshCw size={15} />
+                      <span>Tentar novamente</span>
+                    </button>
+                    <a
+                      href={whatsappOrderUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-[#25D366]/35 bg-[#25D366]/10 px-4 text-sm font-semibold text-[#128C7E] transition-colors hover:bg-[#25D366]/15"
+                    >
+                      <WhatsAppIcon size={16} />
+                      <span>Ajuda WhatsApp</span>
+                    </a>
+                  </div>
+
+                  <div className="mt-6 border-t border-slate-100 pt-4">
+                    <FirstReachAttribution />
                   </div>
                 </section>
               </div>
@@ -1326,6 +1547,8 @@ export function Checkout({
                   <WhatsAppIcon size={18} />
                   <span>Acompanhar pedido no WhatsApp</span>
                 </a>
+
+                <FirstReachAttribution className="pt-1 text-center" />
               </div>
             )}
           </div>
@@ -1390,7 +1613,17 @@ export function Checkout({
                   ) : (
                     <Check size={16} />
                   )}
-                  <span>{checkingNow ? "A verificar…" : "Verificar confirmação"}</span>
+                  <span>{checkingNow ? "A verificar…" : "Verificar estado"}</span>
+                </button>
+              )}
+
+              {step === "failed" && (
+                <button
+                  type="button"
+                  onClick={() => close(false)}
+                  className="inline-flex h-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white px-5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                >
+                  Fechar
                 </button>
               )}
 

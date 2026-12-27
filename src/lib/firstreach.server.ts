@@ -609,12 +609,15 @@ export const initiateFirstReachPayment = createServerFn({ method: "POST" })
           response.statusText,
         );
         console.error("[firstreach] erro na API:", response.status, errCode, errMsg);
+        const parsedFail = parsePaymentObject(body);
         const friendly = friendlyFirstReachError(errCode, errMsg, method, response.status);
         await syncOrderStatusByRefOrPayment({
           orderRef,
+          paymentId: parsedFail.paymentId || undefined,
           status: "failed",
           method: METHOD_LABEL[method],
           sandbox: cfg.isSandboxKey,
+          failureReason: parsedFail.failureReason || errCode || errMsg || undefined,
           noteSuffix: `Erro API (${response.status})`,
         });
         return {
@@ -623,6 +626,8 @@ export const initiateFirstReachPayment = createServerFn({ method: "POST" })
           status: "failed",
           sandbox: cfg.isSandboxKey,
           orderRef,
+          paymentId: parsedFail.paymentId || undefined,
+          failureReason: parsedFail.failureReason || errCode || errMsg || undefined,
           error: friendly,
         };
       }

@@ -12,9 +12,18 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccRouteImport } from './routes/acc'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as ContaRouteImport } from './routes/conta'
+import { Route as CriarContaRouteImport } from './routes/criar-conta'
+import { Route as EntrarRouteImport } from './routes/entrar'
 import { Route as ExplorarRouteImport } from './routes/explorar'
+import { Route as GanharRouteImport } from './routes/ganhar'
+import { Route as GiftCardsRouteImport } from './routes/gift-cards'
+import { Route as JogosRouteImport } from './routes/jogos'
 import { Route as LojaRouteImport } from './routes/loja'
+import { Route as PlataformasRouteImport } from './routes/plataformas'
 import { Route as PrivacidadeRouteImport } from './routes/privacidade'
+import { Route as RecargasRouteImport } from './routes/recargas'
+import { Route as RecuperarPalavraPasseRouteImport } from './routes/recuperar-palavra-passe'
 import { Route as TermosRouteImport } from './routes/termos'
 import { Route as AccIndexRouteImport } from './routes/acc.index'
 import { Route as AccAccountIdRouteImport } from './routes/acc.$accountId'
@@ -36,9 +45,39 @@ const AdminRoute = AdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ContaRoute = ContaRouteImport.update({
+  id: '/conta',
+  path: '/conta',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CriarContaRoute = CriarContaRouteImport.update({
+  id: '/criar-conta',
+  path: '/criar-conta',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EntrarRoute = EntrarRouteImport.update({
+  id: '/entrar',
+  path: '/entrar',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ExplorarRoute = ExplorarRouteImport.update({
   id: '/explorar',
   path: '/explorar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GanharRoute = GanharRouteImport.update({
+  id: '/ganhar',
+  path: '/ganhar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GiftCardsRoute = GiftCardsRouteImport.update({
+  id: '/gift-cards',
+  path: '/gift-cards',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JogosRoute = JogosRouteImport.update({
+  id: '/jogos',
+  path: '/jogos',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LojaRoute = LojaRouteImport.update({
@@ -46,9 +85,24 @@ const LojaRoute = LojaRouteImport.update({
   path: '/loja',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlataformasRoute = PlataformasRouteImport.update({
+  id: '/plataformas',
+  path: '/plataformas',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PrivacidadeRoute = PrivacidadeRouteImport.update({
   id: '/privacidade',
   path: '/privacidade',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RecargasRoute = RecargasRouteImport.update({
+  id: '/recargas',
+  path: '/recargas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RecuperarPalavraPasseRoute = RecuperarPalavraPasseRouteImport.update({
+  id: '/recuperar-palavra-passe',
+  path: '/recuperar-palavra-passe',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TermosRoute = TermosRouteImport.update({
@@ -81,9 +135,18 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/acc': typeof AccRouteWithChildren
   '/admin': typeof AdminRoute
+  '/conta': typeof ContaRoute
+  '/criar-conta': typeof CriarContaRoute
+  '/entrar': typeof EntrarRoute
   '/explorar': typeof ExplorarRoute
+  '/ganhar': typeof GanharRoute
+  '/gift-cards': typeof GiftCardsRoute
+  '/jogos': typeof JogosRoute
   '/loja': typeof LojaRouteWithChildren
+  '/plataformas': typeof PlataformasRoute
   '/privacidade': typeof PrivacidadeRoute
+  '/recargas': typeof RecargasRoute
+  '/recuperar-palavra-passe': typeof RecuperarPalavraPasseRoute
   '/termos': typeof TermosRoute
   '/acc/$accountId': typeof AccAccountIdRoute
   '/loja/$productId': typeof LojaProductIdRoute
@@ -93,8 +156,17 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/conta': typeof ContaRoute
+  '/criar-conta': typeof CriarContaRoute
+  '/entrar': typeof EntrarRoute
   '/explorar': typeof ExplorarRoute
+  '/ganhar': typeof GanharRoute
+  '/gift-cards': typeof GiftCardsRoute
+  '/jogos': typeof JogosRoute
+  '/plataformas': typeof PlataformasRoute
   '/privacidade': typeof PrivacidadeRoute
+  '/recargas': typeof RecargasRoute
+  '/recuperar-palavra-passe': typeof RecuperarPalavraPasseRoute
   '/termos': typeof TermosRoute
   '/acc/$accountId': typeof AccAccountIdRoute
   '/loja/$productId': typeof LojaProductIdRoute
@@ -106,9 +178,18 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/acc': typeof AccRouteWithChildren
   '/admin': typeof AdminRoute
+  '/conta': typeof ContaRoute
+  '/criar-conta': typeof CriarContaRoute
+  '/entrar': typeof EntrarRoute
   '/explorar': typeof ExplorarRoute
+  '/ganhar': typeof GanharRoute
+  '/gift-cards': typeof GiftCardsRoute
+  '/jogos': typeof JogosRoute
   '/loja': typeof LojaRouteWithChildren
+  '/plataformas': typeof PlataformasRoute
   '/privacidade': typeof PrivacidadeRoute
+  '/recargas': typeof RecargasRoute
+  '/recuperar-palavra-passe': typeof RecuperarPalavraPasseRoute
   '/termos': typeof TermosRoute
   '/acc/$accountId': typeof AccAccountIdRoute
   '/loja/$productId': typeof LojaProductIdRoute
@@ -121,9 +202,18 @@ export interface FileRouteTypes {
     | '/'
     | '/acc'
     | '/admin'
+    | '/conta'
+    | '/criar-conta'
+    | '/entrar'
     | '/explorar'
+    | '/ganhar'
+    | '/gift-cards'
+    | '/jogos'
     | '/loja'
+    | '/plataformas'
     | '/privacidade'
+    | '/recargas'
+    | '/recuperar-palavra-passe'
     | '/termos'
     | '/acc/$accountId'
     | '/loja/$productId'
@@ -133,8 +223,17 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/admin'
+    | '/conta'
+    | '/criar-conta'
+    | '/entrar'
     | '/explorar'
+    | '/ganhar'
+    | '/gift-cards'
+    | '/jogos'
+    | '/plataformas'
     | '/privacidade'
+    | '/recargas'
+    | '/recuperar-palavra-passe'
     | '/termos'
     | '/acc/$accountId'
     | '/loja/$productId'
@@ -145,9 +244,18 @@ export interface FileRouteTypes {
     | '/'
     | '/acc'
     | '/admin'
+    | '/conta'
+    | '/criar-conta'
+    | '/entrar'
     | '/explorar'
+    | '/ganhar'
+    | '/gift-cards'
+    | '/jogos'
     | '/loja'
+    | '/plataformas'
     | '/privacidade'
+    | '/recargas'
+    | '/recuperar-palavra-passe'
     | '/termos'
     | '/acc/$accountId'
     | '/loja/$productId'
@@ -159,9 +267,18 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccRoute: typeof AccRouteWithChildren
   AdminRoute: typeof AdminRoute
+  ContaRoute: typeof ContaRoute
+  CriarContaRoute: typeof CriarContaRoute
+  EntrarRoute: typeof EntrarRoute
   ExplorarRoute: typeof ExplorarRoute
+  GanharRoute: typeof GanharRoute
+  GiftCardsRoute: typeof GiftCardsRoute
+  JogosRoute: typeof JogosRoute
   LojaRoute: typeof LojaRouteWithChildren
+  PlataformasRoute: typeof PlataformasRoute
   PrivacidadeRoute: typeof PrivacidadeRoute
+  RecargasRoute: typeof RecargasRoute
+  RecuperarPalavraPasseRoute: typeof RecuperarPalavraPasseRoute
   TermosRoute: typeof TermosRoute
 }
 
@@ -188,11 +305,53 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/conta': {
+      id: '/conta'
+      path: '/conta'
+      fullPath: '/conta'
+      preLoaderRoute: typeof ContaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/criar-conta': {
+      id: '/criar-conta'
+      path: '/criar-conta'
+      fullPath: '/criar-conta'
+      preLoaderRoute: typeof CriarContaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/entrar': {
+      id: '/entrar'
+      path: '/entrar'
+      fullPath: '/entrar'
+      preLoaderRoute: typeof EntrarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/explorar': {
       id: '/explorar'
       path: '/explorar'
       fullPath: '/explorar'
       preLoaderRoute: typeof ExplorarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ganhar': {
+      id: '/ganhar'
+      path: '/ganhar'
+      fullPath: '/ganhar'
+      preLoaderRoute: typeof GanharRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/gift-cards': {
+      id: '/gift-cards'
+      path: '/gift-cards'
+      fullPath: '/gift-cards'
+      preLoaderRoute: typeof GiftCardsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/jogos': {
+      id: '/jogos'
+      path: '/jogos'
+      fullPath: '/jogos'
+      preLoaderRoute: typeof JogosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/loja': {
@@ -202,11 +361,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LojaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/plataformas': {
+      id: '/plataformas'
+      path: '/plataformas'
+      fullPath: '/plataformas'
+      preLoaderRoute: typeof PlataformasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/privacidade': {
       id: '/privacidade'
       path: '/privacidade'
       fullPath: '/privacidade'
       preLoaderRoute: typeof PrivacidadeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/recargas': {
+      id: '/recargas'
+      path: '/recargas'
+      fullPath: '/recargas'
+      preLoaderRoute: typeof RecargasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/recuperar-palavra-passe': {
+      id: '/recuperar-palavra-passe'
+      path: '/recuperar-palavra-passe'
+      fullPath: '/recuperar-palavra-passe'
+      preLoaderRoute: typeof RecuperarPalavraPasseRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/termos': {
@@ -275,9 +455,18 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccRoute: AccRouteWithChildren,
   AdminRoute: AdminRoute,
+  ContaRoute: ContaRoute,
+  CriarContaRoute: CriarContaRoute,
+  EntrarRoute: EntrarRoute,
   ExplorarRoute: ExplorarRoute,
+  GanharRoute: GanharRoute,
+  GiftCardsRoute: GiftCardsRoute,
+  JogosRoute: JogosRoute,
   LojaRoute: LojaRouteWithChildren,
+  PlataformasRoute: PlataformasRoute,
   PrivacidadeRoute: PrivacidadeRoute,
+  RecargasRoute: RecargasRoute,
+  RecuperarPalavraPasseRoute: RecuperarPalavraPasseRoute,
   TermosRoute: TermosRoute,
 }
 export const routeTree = rootRouteImport

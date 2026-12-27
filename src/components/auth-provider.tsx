@@ -37,7 +37,12 @@ type AuthContextValue = {
   orders: OrderRow[];
   totalSpent: number;
   loading: boolean;
-  signUp: (input: { name: string; email: string; password: string }) => Promise<AuthResult>;
+  signUp: (input: {
+    name: string;
+    email: string;
+    password: string;
+    phone?: string | undefined;
+  }) => Promise<AuthResult>;
   signIn: (input: { email: string; password: string }) => Promise<AuthResult>;
   signInWithGoogle: (redirectPath?: string) => Promise<AuthResult>;
   verifySignupOtp: (input: { email: string; token: string }) => Promise<AuthResult>;
@@ -88,6 +93,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         (nextUser.user_metadata?.["avatar_url"] as string | undefined) ??
         (nextUser.user_metadata?.["picture"] as string | undefined) ??
         null;
+      const metaPhone =
+        (nextUser.user_metadata?.["phone"] as string | undefined) ??
+        (nextUser.user_metadata?.["whatsapp"] as string | undefined) ??
+        null;
       const { data: created } = await supabase
         .from("profiles")
         .upsert(
@@ -96,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             full_name: metaName,
             avatar_url: metaAvatar,
             email: nextUser.email ?? null,
+            ...(metaPhone ? { phone: metaPhone } : {}),
           },
           { onConflict: "id" },
         )
@@ -228,12 +238,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       orders,
       totalSpent,
       loading,
-      signUp: ({ name, email, password }) =>
+      signUp: ({ name, email, password, phone }) =>
         guard(async () => {
+          const cleanPhone = phone?.trim() || "";
           const { data, error } = await supabase.auth.signUp({
             email: email.trim(),
             password,
-            options: { data: { full_name: name.trim() } },
+            options: {
+              data: {
+                full_name: name.trim(),
+                ...(cleanPhone ? { phone: cleanPhone, whatsapp: cleanPhone } : {}),
+              },
+            },
           });
           if (error) return { ok: false, error: authErrorMessage(error) };
           if (data.user && data.session) {

@@ -52,15 +52,23 @@ type ChallengePayload = {
   p: OtpPurpose;
   e: string;
   n?: string;
+  w?: string;
   h: string;
   exp: number;
 };
 
-function issueChallenge(purpose: OtpPurpose, email: string, code: string, name?: string): string {
+function issueChallenge(
+  purpose: OtpPurpose,
+  email: string,
+  code: string,
+  name?: string,
+  whatsapp?: string,
+): string {
   const payload: ChallengePayload = {
     p: purpose,
     e: email.toLowerCase(),
     ...(name ? { n: name } : {}),
+    ...(whatsapp ? { w: whatsapp } : {}),
     h: sha256Hex(`${purpose}:${email.toLowerCase()}:${code}`),
     exp: Date.now() + OTP_TTL_MS,
   };
@@ -238,18 +246,37 @@ export const emailAuthConfigStatus = createServerFn({ method: "GET" }).handler(a
   supabaseAdminConfigured: hasSupabaseSecretKey(),
 }));
 
+const VALID_MOZ_PREFIXES = new Set(["82", "83", "84", "85", "86", "87", "88"]);
+
+function normalizeMozWhatsApp(raw: string): string | null {
+  let digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("00258")) digits = digits.slice(5);
+  else if (digits.length === 12 && digits.startsWith("258")) digits = digits.slice(3);
+  else if (digits.length === 10 && digits.startsWith("0")) digits = digits.slice(1);
+  if (digits.length !== 9 || !VALID_MOZ_PREFIXES.has(digits.slice(0, 2))) return null;
+  return `+258${digits}`;
+}
+
 /** Envia código OTP de 6 dígitos via Resend para criação de conta. */
 export const sendSignupOtpEmail = createServerFn({ method: "POST" })
-  .validator((input: { email?: string; name?: string }) => input)
+  .validator((input: { email?: string; name?: string; whatsapp?: string }) => input)
   .handler(async ({ data }): Promise<SendOtpResult> => {
     const email = (data?.email ?? "").trim().toLowerCase();
     const name = (data?.name ?? "").trim().slice(0, 80);
+    const whatsapp = normalizeMozWhatsApp(data?.whatsapp ?? "");
 
     if (!EMAIL_RE.test(email)) {
       return { ok: false, configured: true, error: "Introduza um endereço de e-mail válido." };
     }
     if (name.length < 2) {
       return { ok: false, configured: true, error: "Introduza o seu nome de jogador." };
+    }
+    if (!whatsapp) {
+      return {
+        ok: false,
+        configured: true,
+        error: "Introduza um número de WhatsApp válido de Moçambique (9 dígitos, 82–88).",
+      };
     }
 
     const resendReady = Boolean(readEnv("RESEND_API_KEY"));
@@ -287,7 +314,7 @@ export const sendSignupOtpEmail = createServerFn({ method: "POST" })
     return {
       ok: true,
       configured: true,
-      challengeToken: issueChallenge("signup", email, code, name),
+      challengeToken: issueChallenge("signup", email, code, name, whatsapp),
     };
   });
 
@@ -297,6 +324,7 @@ export const verifySignupOtpAndCreate = createServerFn({ method: "POST" })
     (input: {
       email?: string;
       name?: string;
+      whatsapp?: string;
       password?: string;
       code?: string;
       challengeToken?: string;
@@ -305,6 +333,7 @@ export const verifySignupOtpAndCreate = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<VerifyOtpResult> => {
     const email = (data?.email ?? "").trim().toLowerCase();
     const name = (data?.name ?? "").trim().slice(0, 80);
+    const whatsappInput = normalizeMozWhatsApp(data?.whatsapp ?? "");
     const password = data?.password ?? "";
     const code = (data?.code ?? "").replace(/\D/g, "");
     const challengeToken = data?.challengeToken ?? "";
@@ -326,11 +355,20 @@ export const verifySignupOtpAndCreate = createServerFn({ method: "POST" })
     }
 
     const finalName = (check.payload.n || name).trim();
+    const finalWhatsApp = check.payload.w || whatsappInput;
+    if (!finalWhatsApp) {
+      return {
+        ok: false,
+        configured: true,
+        error: "Número de WhatsApp obrigatório em falta. Volte e indique o seu número.",
+      };
+    }
+
     const { data: created, error: createError } = await admin.auth.admin.createUser({
       email,
       password,
       email_confirm: true,
-      user_metadata: { full_name: finalName },
+      user_metadata: { full_name: finalName, phone: finalWhatsApp, whatsapp: finalWhatsApp },
     });
 
     if (createError) {
@@ -356,6 +394,7 @@ export const verifySignupOtpAndCreate = createServerFn({ method: "POST" })
           id: created.user.id,
           full_name: finalName,
           email,
+          phone: finalWhatsApp,
         },
         { onConflict: "id" },
       );
