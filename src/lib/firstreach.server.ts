@@ -20,7 +20,7 @@ import { getSupabaseAdmin, getSupabaseServerPublic } from "@/lib/supabase-admin.
 export type FirstReachMethod = "mpesa" | "emola" | "mkesh";
 export type FirstReachStatus = "pending" | "succeeded" | "failed";
 
-const DEFAULT_BASE_URL = "https://firstreach.site";
+const DEFAULT_BASE_URL = "https://www.firstreach.site";
 const WEBHOOK_REPLAY_WINDOW_SEC = 300; // 5 minutos
 
 export const FIRSTREACH_MIN_AMOUNT: Record<FirstReachMethod, number> = {
@@ -46,11 +46,33 @@ function readEnv(name: string): string {
   return typeof value === "string" && value.trim() ? value.trim() : "";
 }
 
+/**
+ * Normaliza `FIRSTREACH_BASE_URL`:
+ *  1. Remove barras finais e sufixo `/v1` duplicado (ex.: `https://firstreach.site/v1` -> base).
+ *  2. Converte `https://firstreach.site` para `https://www.firstreach.site` para evitar o
+ *     redirect HTTP 308 da Vercel, que faz o `fetch()` descartar o cabeçalho `Authorization`.
+ */
+export function normalizeFirstReachBaseUrl(raw?: string): string {
+  const fallback = DEFAULT_BASE_URL;
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return fallback;
+
+  const withoutTrailing = trimmed.replace(/\/+$/, "").replace(/\/v1$/i, "");
+  try {
+    const parsed = new URL(withoutTrailing);
+    if (parsed.hostname.toLowerCase() === "firstreach.site") {
+      parsed.hostname = "www.firstreach.site";
+    }
+    return parsed.origin + parsed.pathname.replace(/\/+$/, "");
+  } catch {
+    return withoutTrailing || fallback;
+  }
+}
+
 function getFirstReachConfig() {
   const apiKey = readEnv("FIRSTREACH_API_KEY");
   const webhookSecret = readEnv("FIRSTREACH_WEBHOOK_SECRET");
-  const rawBase = readEnv("FIRSTREACH_BASE_URL") || DEFAULT_BASE_URL;
-  const baseUrl = rawBase.replace(/\/+$/, "");
+  const baseUrl = normalizeFirstReachBaseUrl(readEnv("FIRSTREACH_BASE_URL"));
   return {
     apiKey,
     webhookSecret,
@@ -122,6 +144,24 @@ function mapFirstReachStatus(raw: unknown): FirstReachStatus {
   return "pending";
 }
 
+function extractFirstReachError(
+  body: Record<string, unknown>,
+  fallbackMessage?: string,
+): { code: string; message: string } {
+  const errField = body["error"];
+  if (errField && typeof errField === "object") {
+    const errObj = errField as Record<string, unknown>;
+    return {
+      code: String(errObj["code"] ?? body["code"] ?? "").trim(),
+      message: String(errObj["message"] ?? body["message"] ?? fallbackMessage ?? "").trim(),
+    };
+  }
+  return {
+    code: String(errField ?? body["code"] ?? "").trim(),
+    message: String(body["message"] ?? fallbackMessage ?? "").trim(),
+  };
+}
+
 function friendlyFirstReachError(
   codeRaw: unknown,
   messageRaw?: unknown,
@@ -173,6 +213,9 @@ function friendlyFirstReachError(
   }
   if (combined.includes("pin")) {
     return "Confirmação de PIN recusada pela operadora. Verifique o código e tente novamente.";
+  }
+  if (code === "sandbox_declined") {
+    return "Pagamento recusado em modo teste (Sandbox): o número termina em 0000.";
   }
   if (code === "payment_failed") {
     return "A operadora recusou o pagamento. Verifique o número e o saldo disponível.";
@@ -561,9 +604,11 @@ export const initiateFirstReachPayment = createServerFn({ method: "POST" })
       const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
 
       if (!response.ok || body["ok"] === false) {
-        const errCode = body["error"] ?? body["code"];
-        const errMsg = body["message"] ?? response.statusText;
-        console.error("[firstreach] erro na API:", response.status, errCode);
+        const { code: errCode, message: errMsg } = extractFirstReachError(
+          body,
+          response.statusText,
+        );
+        console.error("[firstreach] erro na API:", response.status, errCode, errMsg);
         const friendly = friendlyFirstReachError(errCode, errMsg, method, response.status);
         await syncOrderStatusByRefOrPayment({
           orderRef,
