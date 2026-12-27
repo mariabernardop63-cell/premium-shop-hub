@@ -1413,7 +1413,16 @@ function OrdersTable({
                 </td>
               )}
               <td className="px-4 py-3 text-right font-mono">{formatMT(order.amount)}</td>
-              {!compact && <td className="px-4 py-3 text-muted-foreground">{order.method}</td>}
+              {!compact && (
+                <td className="px-4 py-3 text-muted-foreground">
+                  <span className="block">{order.method}</span>
+                  {(order.raw.proof_message ?? "").toLowerCase().includes("débito pay") && (
+                    <span className="mt-0.5 inline-block rounded-sm bg-primary/10 px-1.5 py-px font-mono text-[9px] font-semibold uppercase tracking-wide text-primary">
+                      Débito Pay
+                    </span>
+                  )}
+                </td>
+              )}
               <td className="px-4 py-3">
                 <span
                   className={cn(
@@ -1697,25 +1706,31 @@ function OrderDetail({ order, onClose }: { order: OrderView; onClose: () => void
 
 function OrdersPanel() {
   const { orders, loading } = useAdminData();
-  const [filter, setFilter] = useState<"tudo" | OrderKind>("tudo");
+  const [filter, setFilter] = useState<"tudo" | "pagos" | OrderKind>("tudo");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const views = useMemo(() => (orders ?? []).map(orderView), [orders]);
   const term = query.trim().toLowerCase();
-  const rows = views.filter(
-    (order) =>
-      (filter === "tudo" || order.kind === filter) &&
+  const rows = views.filter((order) => {
+    const isPaid = ["pago", "enviado", "concluido", "verificado"].includes(order.status);
+    const matchFilter =
+      filter === "tudo" ? true : filter === "pagos" ? isPaid : order.kind === filter;
+    return (
+      matchFilter &&
       (!term ||
         order.ref.toLowerCase().includes(term) ||
         order.item.toLowerCase().includes(term) ||
-        order.buyer.toLowerCase().includes(term)),
-  );
+        order.buyer.toLowerCase().includes(term) ||
+        (order.raw.proof_message ?? "").toLowerCase().includes(term))
+    );
+  });
   const total = rows.reduce((sum, order) => sum + order.amount, 0);
   const selected = views.find((order) => order.id === selectedId) ?? null;
 
-  const filters: { id: "tudo" | OrderKind; label: string }[] = [
+  const filters: { id: "tudo" | "pagos" | OrderKind; label: string }[] = [
     { id: "tudo", label: "Tudo" },
+    { id: "pagos", label: "Pagos" },
     { id: "produto", label: "Produtos" },
     { id: "recarga", label: "Recargas" },
     { id: "acc", label: "ACC" },
@@ -1765,7 +1780,9 @@ function OrdersPanel() {
           <h2 className="font-display text-base font-semibold">
             {filter === "tudo"
               ? "Todas as compras"
-              : `Compras de ${KIND_LABEL[filter as OrderKind]}`}
+              : filter === "pagos"
+                ? "Vendas confirmadas e pagas"
+                : `Compras de ${KIND_LABEL[filter as OrderKind]}`}
           </h2>
           <p className="text-[11px] text-muted-foreground">
             Clica num pedido para veres o comprador, o contact e o comprovativo.

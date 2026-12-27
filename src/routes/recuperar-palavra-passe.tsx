@@ -15,6 +15,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { CartDialog, WelcomeHeaderShell } from "@/components/welcome-shell";
 import { useCart } from "@/lib/cart";
+import { resetPasswordWithOtp, sendPasswordResetOtpEmail } from "@/lib/email-auth.server";
 import { SITE_URL } from "@/lib/seo";
 
 export const Route = createFileRoute("/recuperar-palavra-passe")({
@@ -44,6 +45,7 @@ function RecuperarPalavraPassePage() {
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [otpCode, setOtpCode] = useState("");
+  const [recoveryChallenge, setRecoveryChallenge] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -82,6 +84,21 @@ function RecuperarPalavraPassePage() {
     }
 
     setBusy(true);
+    const resendResult = await sendPasswordResetOtpEmail({ data: { email: email.trim() } });
+    if (resendResult.configured) {
+      setBusy(false);
+      if (!resendResult.ok || !resendResult.challengeToken) {
+        setError(resendResult.error ?? "Não foi possível enviar o código de recuperação.");
+        return;
+      }
+      setRecoveryChallenge(resendResult.challengeToken);
+      setResendCooldown(30);
+      setInfo("Se existir uma conta associada a este e-mail, enviámos um código de 6 dígitos.");
+      setStep("otp");
+      return;
+    }
+
+    setRecoveryChallenge(null);
     const result = await sendPasswordReset(email.trim());
     setBusy(false);
 
@@ -100,6 +117,18 @@ function RecuperarPalavraPassePage() {
     setError("");
     setInfo("");
     setBusy(true);
+    if (recoveryChallenge) {
+      const resendResult = await sendPasswordResetOtpEmail({ data: { email: email.trim() } });
+      setBusy(false);
+      if (!resendResult.ok || !resendResult.challengeToken) {
+        setError(resendResult.error ?? "Não foi possível reenviar o código.");
+        return;
+      }
+      setRecoveryChallenge(resendResult.challengeToken);
+      setResendCooldown(30);
+      setInfo("Enviámos um novo código de recuperação para o seu e-mail.");
+      return;
+    }
     const result = await sendPasswordReset(email.trim());
     setBusy(false);
     if (!result.ok) {
@@ -114,9 +143,14 @@ function RecuperarPalavraPassePage() {
     event.preventDefault();
     setError("");
     setInfo("");
-    const clean = otpCode.replace(/\s+/g, "");
+    const clean = otpCode.replace(/\D/g, "");
     if (clean.length < 6) {
       setError("Introduza o código de verificação enviado para o seu e-mail.");
+      return;
+    }
+
+    if (recoveryChallenge) {
+      setStep("new-password");
       return;
     }
 
@@ -146,6 +180,25 @@ function RecuperarPalavraPassePage() {
     }
 
     setBusy(true);
+    if (recoveryChallenge) {
+      const resetRes = await resetPasswordWithOtp({
+        data: {
+          email: email.trim(),
+          code: otpCode.replace(/\D/g, ""),
+          challengeToken: recoveryChallenge,
+          newPassword: password,
+        },
+      });
+      setBusy(false);
+      if (!resetRes.ok) {
+        setError(resetRes.error ?? "Não foi possível atualizar a palavra-passe.");
+        if (resetRes.error?.toLowerCase().includes("código")) setStep("otp");
+        return;
+      }
+      setStep("done");
+      return;
+    }
+
     const result = await updatePassword(password);
     setBusy(false);
 

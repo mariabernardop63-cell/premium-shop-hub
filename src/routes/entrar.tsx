@@ -72,6 +72,22 @@ function EntrarPage() {
     } catch {
       setInIframe(true);
     }
+    try {
+      const search = new URLSearchParams(window.location.search);
+      const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+      const oauthErr =
+        search.get("error_description") ??
+        hash.get("error_description") ??
+        search.get("error") ??
+        hash.get("error");
+      if (oauthErr) {
+        setError(
+          `Não foi possível concluir o login com o Google: ${decodeURIComponent(oauthErr).replace(/\+/g, " ")}`,
+        );
+      }
+    } catch {
+      // ignora URL inválida
+    }
   }, []);
 
   const handleGoogle = async () => {

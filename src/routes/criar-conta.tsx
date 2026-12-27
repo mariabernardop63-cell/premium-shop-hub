@@ -20,6 +20,7 @@ import { useAuth } from "@/components/auth-provider";
 import { GoogleG } from "@/components/google-g";
 import { CartDialog, WelcomeHeaderShell } from "@/components/welcome-shell";
 import { useCart } from "@/lib/cart";
+import { sendSignupOtpEmail, verifySignupOtpAndCreate } from "@/lib/email-auth.server";
 import { SITE_URL } from "@/lib/seo";
 
 export const Route = createFileRoute("/criar-conta")({
@@ -43,7 +44,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function CriarContaPage() {
   const navigate = useNavigate();
-  const { user, signUp, signInWithGoogle, verifySignupOtp, resendSignupOtp } = useAuth();
+  const { user, signUp, signIn, signInWithGoogle, verifySignupOtp, resendSignupOtp } = useAuth();
   const { cart, cartCount, cartTotal, updateCartQty, removeFromCart, clearCart } = useCart();
 
   const [cartOpen, setCartOpen] = useState(false);
@@ -55,6 +56,7 @@ function CriarContaPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(true);
   const [otpCode, setOtpCode] = useState("");
+  const [otpChallenge, setOtpChallenge] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
@@ -120,6 +122,26 @@ function CriarContaPage() {
     }
 
     setBusy(true);
+    // Tenta primeiro envio direto via Resend (alphagamer.online)
+    const resendResult = await sendSignupOtpEmail({
+      data: { email: email.trim(), name: playerName.trim() },
+    });
+
+    if (resendResult.configured) {
+      setBusy(false);
+      if (!resendResult.ok || !resendResult.challengeToken) {
+        setError(resendResult.error ?? "Não foi possível enviar o código OTP. Tente novamente.");
+        return;
+      }
+      setOtpChallenge(resendResult.challengeToken);
+      setResendCooldown(30);
+      setInfo("Enviámos um código de 6 dígitos para o seu e-mail via AlphaGamer.");
+      setStep("otp");
+      return;
+    }
+
+    // Fallback automático para Supabase Auth caso RESEND_API_KEY ainda não esteja definida
+    setOtpChallenge(null);
     const result = await signUp({
       name: playerName.trim(),
       email: email.trim(),
@@ -148,13 +170,41 @@ function CriarContaPage() {
     event.preventDefault();
     setError("");
     setInfo("");
-    const clean = otpCode.replace(/\s+/g, "");
+    const clean = otpCode.replace(/\D/g, "");
     if (clean.length < 6) {
       setError("Introduza o código OTP de 6 dígitos enviado para o seu e-mail.");
       return;
     }
 
     setBusy(true);
+    if (otpChallenge) {
+      const created = await verifySignupOtpAndCreate({
+        data: {
+          email: email.trim(),
+          name: playerName.trim(),
+          password,
+          code: clean,
+          challengeToken: otpChallenge,
+        },
+      });
+      if (!created.ok) {
+        setBusy(false);
+        setError(created.error ?? "Código OTP inválido ou expirado.");
+        return;
+      }
+      const login = await signIn({ email: email.trim(), password });
+      setBusy(false);
+      if (!login.ok) {
+        setError(login.error ?? "Conta criada! Inicie sessão com o seu e-mail e palavra-passe.");
+        return;
+      }
+      setStep("done");
+      window.setTimeout(() => {
+        void navigate({ to: "/conta" });
+      }, 900);
+      return;
+    }
+
     const result = await verifySignupOtp({ email, token: clean });
     setBusy(false);
 
@@ -174,6 +224,20 @@ function CriarContaPage() {
     setError("");
     setInfo("");
     setBusy(true);
+    if (otpChallenge) {
+      const resendResult = await sendSignupOtpEmail({
+        data: { email: email.trim(), name: playerName.trim() },
+      });
+      setBusy(false);
+      if (!resendResult.ok || !resendResult.challengeToken) {
+        setError(resendResult.error ?? "Não foi possível reenviar o código OTP.");
+        return;
+      }
+      setOtpChallenge(resendResult.challengeToken);
+      setResendCooldown(30);
+      setInfo("Enviámos um novo código de 6 dígitos para o seu e-mail.");
+      return;
+    }
     const result = await resendSignupOtp(email);
     setBusy(false);
     if (!result.ok) {

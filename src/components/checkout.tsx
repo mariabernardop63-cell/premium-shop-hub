@@ -1,5 +1,6 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Check,
@@ -20,7 +21,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { WhatsAppIcon } from "@/components/brand-icons";
 import type { CheckoutItem, PayMethod } from "@/lib/checkout";
@@ -34,6 +35,7 @@ import {
   methodOperator,
   orderTimestamp,
 } from "@/lib/checkout";
+import { checkDebitopayPaymentStatus, initiateDebitopayPayment } from "@/lib/debitopay.server";
 import { gameIdField, isGiftCard as isGiftCardGroup } from "@/lib/game-ids";
 import {
   OTHER_BAIRRO,
@@ -44,7 +46,6 @@ import {
   isFreeShipping,
   shippingFor,
 } from "@/lib/mozambique";
-import { createOrder } from "@/lib/db";
 import { parseMT } from "@/lib/format";
 import { PHONE_DIGITS, isPhoneComplete, normalizePhone, phoneHint } from "@/lib/phone";
 import { cn } from "@/lib/utils";
@@ -61,6 +62,7 @@ const STEP_INDEX: Record<Step, number> = {
 };
 
 const PAY_METHODS: PayMethod[] = ["mpesa", "emola", "mkesh"];
+const MAX_POLL_ATTEMPTS = 24; // ~2 min a cada 5s
 
 const fieldClass =
   "h-11 w-full rounded-xl border border-slate-200 bg-[#F8F9FD] px-3.5 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#5A67F5] focus:bg-white focus:ring-2 focus:ring-[#5A67F5]/15";
@@ -215,12 +217,18 @@ export function Checkout({
   const [phone, setPhone] = useState("");
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendNotice, setResendNotice] = useState("");
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [notConfigured, setNotConfigured] = useState(false);
+  const [paymentId, setPaymentId] = useState("");
+  const [gatewayRef, setGatewayRef] = useState("");
   const [reference, setReference] = useState("");
   const [placedAt, setPlacedAt] = useState("");
+  const [checkingNow, setCheckingNow] = useState(false);
+  const [pollStatusMsg, setPollStatusMsg] = useState("");
   const [detailsAttempted, setDetailsAttempted] = useState(false);
   const [paymentAttempted, setPaymentAttempted] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
+  const pollTimer = useRef<number | undefined>(undefined);
+  const pollCount = useRef(0);
 
   useEffect(() => {
     if (!open) return;
@@ -238,12 +246,18 @@ export function Checkout({
     setPhone("");
     setResendCooldown(0);
     setResendNotice("");
-    setSaveError(null);
+    setPayError(null);
+    setNotConfigured(false);
+    setPaymentId("");
+    setGatewayRef("");
     setReference("");
     setPlacedAt("");
+    setCheckingNow(false);
+    setPollStatusMsg("");
     setDetailsAttempted(false);
     setPaymentAttempted(false);
-    return () => window.clearTimeout(timer.current);
+    pollCount.current = 0;
+    return () => window.clearInterval(pollTimer.current);
   }, [open, item]);
 
   useEffect(() => {
@@ -289,8 +303,76 @@ export function Checkout({
   const phoneError = phoneHint(phone);
   const paymentOk = method !== "" && phoneOk;
 
+  const stopPolling = useCallback(() => {
+    window.clearInterval(pollTimer.current);
+    pollTimer.current = undefined;
+  }, []);
+
+  const checkStatusOnce = useCallback(
+    async (opts?: { manual?: boolean }) => {
+      if (!reference && !paymentId) return;
+      if (opts?.manual) {
+        setCheckingNow(true);
+        setPayError(null);
+      }
+      const res = await checkDebitopayPaymentStatus({
+        data: {
+          orderRef: reference || undefined,
+          paymentId: paymentId || undefined,
+          method: method ? methodLabel(method) : undefined,
+        },
+      });
+      if (opts?.manual) setCheckingNow(false);
+
+      if (res.gatewayRef) setGatewayRef(res.gatewayRef);
+      if (res.paymentId) setPaymentId(res.paymentId);
+
+      if (res.status === "paid") {
+        stopPolling();
+        setPlacedAt(orderTimestamp());
+        setPayError(null);
+        setStep("done");
+        return;
+      }
+
+      if (res.status === "failed") {
+        stopPolling();
+        setPayError(
+          "O pagamento não foi confirmado ou foi cancelado na operadora. Verifique o saldo e tente novamente.",
+        );
+        setPollStatusMsg("");
+        return;
+      }
+
+      if (opts?.manual) {
+        setPollStatusMsg(
+          "Ainda a aguardar confirmação do PIN na operadora. Assim que aprovar no telemóvel, esta janela atualiza automaticamente.",
+        );
+      }
+    },
+    [reference, paymentId, method, stopPolling],
+  );
+
+  // Polling automático enquanto o utilizador aprova o USSD Push no telemóvel.
+  useEffect(() => {
+    if (step !== "ussd" || (!reference && !paymentId)) return;
+    pollCount.current = 0;
+    pollTimer.current = window.setInterval(() => {
+      pollCount.current += 1;
+      if (pollCount.current > MAX_POLL_ATTEMPTS) {
+        stopPolling();
+        setPollStatusMsg(
+          "Se já confirmou o PIN no telemóvel, clique em «Verificar confirmação» abaixo.",
+        );
+        return;
+      }
+      void checkStatusOnce();
+    }, 5000);
+    return () => stopPolling();
+  }, [step, reference, paymentId, checkStatusOnce, stopPolling]);
+
   const close = (next: boolean) => {
-    window.clearTimeout(timer.current);
+    stopPolling();
     onOpenChange(next);
   };
 
@@ -300,72 +382,90 @@ export function Checkout({
       return;
     }
     setPaymentAttempted(false);
+    setPayError(null);
+    setNotConfigured(false);
     setStep("payment");
   };
 
-  const sendUssdPrompt = () => {
-    if (!paymentOk) {
+  const sendUssdPrompt = async () => {
+    if (!paymentOk || !item || !method) {
       setPaymentAttempted(true);
       return;
     }
+    setPayError(null);
+    setNotConfigured(false);
     setResendNotice("");
+    setPollStatusMsg("");
     setStep("sending_ussd");
-    timer.current = window.setTimeout(() => {
-      setResendCooldown(30);
-      setStep("ussd");
-    }, 1200);
-  };
 
-  const resendUssd = () => {
-    if (resendCooldown > 0) return;
-    setResendCooldown(30);
-    setResendNotice("Nova notificação USSD enviada para o seu telemóvel.");
-  };
-
-  const confirmPinPayment = () => {
-    setStep("confirming");
-    timer.current = window.setTimeout(() => {
-      void placeOrder();
-    }, 1000);
-  };
-
-  const placeOrder = async () => {
     const ref = makeReference();
-    if (!item || !method) return;
     const kind =
       item.kind === "product" ? "produto" : item.kind === "recharge" ? "recarga" : "conta";
-    const result = await createOrder({
-      userId: user?.id ?? null,
-      ref,
-      kind,
-      item: {
-        id: item.id,
-        name: item.name,
-        subtitle: item.subtitle,
-        image: item.image,
+
+    const res = await initiateDebitopayPayment({
+      data: {
+        method,
+        phone: `258${phone}`,
+        amount: total,
+        qty,
+        unitPrice,
+        freight: needsShipping ? shipping : 0,
+        kind,
+        item: {
+          id: item.id,
+          name: item.name,
+          subtitle: item.subtitle,
+          image: item.image,
+        },
+        userId: user?.id ?? null,
+        buyerName: accountName || typedName || null,
+        buyerEmail: accountEmail || typedEmail || null,
+        province: needsShipping ? province : undefined,
+        district: needsShipping ? district : undefined,
+        neighbourhood: needsShipping ? (needsBairro ? otherBairro : bairro) : undefined,
+        gameId: !isGiftCard && gameIdFieldSpec && gameId.trim() ? gameId.trim() : undefined,
+        zoneId: !isGiftCard && gameIdFieldSpec?.second && zoneId.trim() ? zoneId.trim() : undefined,
+        orderRef: ref,
       },
-      qty,
-      unitPrice,
-      freight: needsShipping ? shipping : 0,
-      amount: total,
-      buyerName: accountName || typedName || null,
-      buyerEmail: accountEmail || typedEmail || null,
-      buyerPhone: `258${phone}`,
-      province: needsShipping ? province : undefined,
-      district: needsShipping ? district : undefined,
-      neighbourhood: needsShipping ? (needsBairro ? otherBairro : bairro) : undefined,
-      gameId: !isGiftCard && gameIdFieldSpec && gameId.trim() ? gameId.trim() : undefined,
-      zoneId: !isGiftCard && gameIdFieldSpec?.second && zoneId.trim() ? zoneId.trim() : undefined,
-      paymentMethod: methodLabel(method),
-      proofMessage: `Pagamento USSD confirmado pelo cliente (${methodLabel(method)} · +258${phone})`,
     });
-    if (!result.ok) {
-      console.error("alpha: não foi possível criar o pedido", result.error);
-      setSaveError("Ocorreu um aviso ao registar automaticamente. Guarde a referência abaixo.");
+
+    if (res.orderRef) setReference(res.orderRef);
+    if (res.paymentId) setPaymentId(res.paymentId);
+    if (res.gatewayRef) setGatewayRef(res.gatewayRef);
+
+    if (!res.configured) {
+      setNotConfigured(true);
+      setPayError(
+        res.error ?? "O pagamento automático Débito Pay ainda não está configurado no servidor.",
+      );
+      setStep("payment");
+      return;
     }
-    setReference(ref);
-    setPlacedAt(orderTimestamp());
-    setStep("done");
+
+    if (!res.ok) {
+      setPayError(
+        res.error ??
+          "Não foi possível enviar a notificação USSD. Verifique o número e tente novamente.",
+      );
+      setStep("payment");
+      return;
+    }
+
+    if (res.status === "paid") {
+      setPlacedAt(orderTimestamp());
+      setStep("done");
+      return;
+    }
+
+    setResendCooldown(30);
+    setStep("ussd");
+  };
+
+  const resendUssd = async () => {
+    if (resendCooldown > 0) return;
+    stopPolling();
+    await sendUssdPrompt();
+    setResendNotice("Nova notificação USSD enviada para o seu telemóvel.");
   };
 
   if (!item) return null;
@@ -373,7 +473,7 @@ export function Checkout({
   const deliveryWindow = item.kind === "product" ? leadTime("product") : "5 a 30 minutos";
   const previewImage = item.image;
   const whatsappOrderUrl = `https://wa.me/${SUPPORT_WHATSAPP_DIGITS}?text=${encodeURIComponent(
-    `Olá AlphaGamer! Concluí o pagamento do pedido ${reference} (${item.name} · ${formatMT(total)}).`,
+    `Olá AlphaGamer! Concluí o pagamento do pedido ${reference || "novo"} (${item.name} · ${formatMT(total)}).`,
   )}`;
 
   const doneRows: [string, string][] = [
@@ -384,6 +484,7 @@ export function Checkout({
       : []),
     ["Método", method ? methodLabel(method) : "—"],
     ["Número", `+258 ${formatMozNumber(phone)}`],
+    ...(gatewayRef ? ([["Ref. Operadora", gatewayRef]] as [string, string][]) : []),
     ...(needsShipping
       ? ([
           [
@@ -732,7 +833,6 @@ export function Checkout({
                   </CardSection>
                 )}
 
-                {/* Dados do comprador se não estiver autenticado */}
                 {!hasAccount && (
                   <CardSection title="Os seus dados" icon={<User size={15} />}>
                     <div className="grid gap-3 sm:grid-cols-2">
@@ -788,7 +888,7 @@ export function Checkout({
                 <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#5A67F5]/20 bg-[#5A67F5]/[0.05] px-4 py-3.5">
                   <div className="min-w-0">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5A67F5]">
-                      Valor a autorizar via USSD
+                      Valor a autorizar via Débito Pay
                     </p>
                     <p className="truncate text-sm font-semibold text-slate-700">
                       {item.name}
@@ -800,6 +900,36 @@ export function Checkout({
                     {formatMT(total)}
                   </p>
                 </div>
+
+                {payError && (
+                  <div
+                    role="alert"
+                    className={cn(
+                      "rounded-2xl border px-4 py-3 text-xs leading-relaxed",
+                      notConfigured
+                        ? "border-amber-200 bg-amber-50 text-amber-900"
+                        : "border-rose-200 bg-rose-50 text-rose-800",
+                    )}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <p className="font-semibold">{payError}</p>
+                        {notConfigured && (
+                          <a
+                            href={whatsappOrderUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#25D366] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#1FB858]"
+                          >
+                            <WhatsAppIcon size={14} />
+                            <span>Concluir pelo WhatsApp (86 678 9512)</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <CardSection
                   title="Escolha a carteira móvel"
@@ -813,7 +943,10 @@ export function Checkout({
                         <button
                           key={option}
                           type="button"
-                          onClick={() => setMethod(option)}
+                          onClick={() => {
+                            setMethod(option);
+                            setPayError(null);
+                          }}
                           aria-pressed={active}
                           className={cn(
                             "flex flex-col items-start gap-3 rounded-2xl border p-3.5 text-left transition-all",
@@ -912,9 +1045,9 @@ export function Checkout({
                   <div className="flex items-start gap-2.5 rounded-xl bg-[#F6F7FC] px-3.5 py-3 text-xs leading-relaxed text-slate-600">
                     <Lock size={14} className="mt-0.5 shrink-0 text-[#5A67F5]" />
                     <span>
-                      Ao clicar em continuar, enviaremos uma notificação <strong>USSD</strong> para
-                      o número indicado para confirmar com o seu <strong>PIN</strong>. Nunca
-                      partilhe o seu PIN fora do ecrã oficial da operadora.
+                      Ao clicar em <strong>Pagar agora</strong>, enviaremos uma notificação{" "}
+                      <strong>USSD</strong> real pela Débito Pay para o número indicado. Introduza o
+                      seu <strong>PIN</strong> diretamente no ecrã oficial da operadora.
                     </span>
                   </div>
                 </CardSection>
@@ -922,27 +1055,24 @@ export function Checkout({
             )}
 
             {/* Estado de transição */}
-            {(step === "sending_ussd" || step === "confirming") && (
+            {step === "sending_ussd" && (
               <div className="grid min-h-full place-items-center px-6 py-16">
                 <div className="max-w-sm rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-sm">
                   <span className="mx-auto grid size-16 place-items-center rounded-2xl bg-[#5A67F5]/10 text-[#5A67F5]">
                     <Loader2 size={30} className="animate-spin" />
                   </span>
                   <h2 className="mt-5 text-lg font-bold text-slate-900">
-                    {step === "sending_ussd"
-                      ? "A enviar notificação USSD…"
-                      : "A validar confirmação…"}
+                    A enviar notificação USSD…
                   </h2>
                   <p className="mt-2 text-sm leading-relaxed text-slate-500">
-                    {step === "sending_ussd"
-                      ? `Estamos a ligar à carteira ${method ? methodLabel(method) : ""} para o número +258 ${formatMozNumber(phone)}.`
-                      : "Estamos a registar o seu pedido e a gerar o comprovativo de referência."}
+                    Estamos a ligar à carteira {method ? methodLabel(method) : ""} via Débito Pay
+                    para o número +258 {formatMozNumber(phone)}.
                   </p>
                 </div>
               </div>
             )}
 
-            {/* PASSO 3: Notificação USSD enviada — Confirmar PIN */}
+            {/* PASSO 3: Notificação USSD enviada — Aguardando confirmação real */}
             {step === "ussd" && method && (
               <div className="space-y-4 p-4 sm:p-5">
                 <section className="rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-[0_4px_18px_rgba(15,23,42,0.04)] sm:p-7">
@@ -971,6 +1101,28 @@ export function Checkout({
                     telemóvel.
                   </p>
 
+                  {reference && (
+                    <p className="mt-2 font-mono text-xs text-slate-400">Referência: {reference}</p>
+                  )}
+
+                  {payError && (
+                    <p
+                      role="alert"
+                      className="mx-auto mt-4 max-w-sm rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+                    >
+                      {payError}
+                    </p>
+                  )}
+
+                  {pollStatusMsg && !payError && (
+                    <p
+                      role="status"
+                      className="mx-auto mt-4 max-w-sm rounded-xl border border-[#5A67F5]/20 bg-[#5A67F5]/[0.05] px-3.5 py-2.5 text-xs font-medium text-[#4654EB]"
+                    >
+                      {pollStatusMsg}
+                    </p>
+                  )}
+
                   <div className="mx-auto mt-5 max-w-sm rounded-2xl border border-slate-200 bg-[#F6F7FC] p-4 text-left">
                     <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
                       Passos no seu telemóvel
@@ -990,8 +1142,8 @@ export function Checkout({
                         </span>
                         <span>
                           Confirme o valor exato de{" "}
-                          <strong className="text-slate-900 tabular-nums">{formatMT(total)}</strong>
-                          .
+                          <strong className="text-slate-900 tabular-nums">{formatMT(total)}</strong>{" "}
+                          com o seu <strong>PIN</strong>.
                         </span>
                       </li>
                       <li className="flex items-start gap-2.5">
@@ -999,8 +1151,7 @@ export function Checkout({
                           3
                         </span>
                         <span>
-                          Introduza o seu <strong>PIN</strong> e clique em{" "}
-                          <strong className="text-slate-900">Confirmar pagamento</strong> abaixo.
+                          A confirmação atualiza automaticamente em segundos assim que aprovar.
                         </span>
                       </li>
                     </ol>
@@ -1018,7 +1169,7 @@ export function Checkout({
                   <div className="mx-auto mt-5 flex max-w-sm flex-wrap items-center justify-center gap-3 text-xs">
                     <button
                       type="button"
-                      onClick={resendUssd}
+                      onClick={() => void resendUssd()}
                       disabled={resendCooldown > 0}
                       className="inline-flex items-center gap-1.5 font-semibold text-[#5A67F5] hover:underline disabled:text-slate-400 disabled:no-underline"
                     >
@@ -1034,7 +1185,11 @@ export function Checkout({
                     </span>
                     <button
                       type="button"
-                      onClick={() => setStep("payment")}
+                      onClick={() => {
+                        stopPolling();
+                        setPayError(null);
+                        setStep("payment");
+                      }}
                       className="font-semibold text-slate-500 hover:text-slate-900"
                     >
                       Alterar número
@@ -1092,12 +1247,6 @@ export function Checkout({
                   </dl>
                 </section>
 
-                {saveError && (
-                  <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
-                    {saveError}
-                  </p>
-                )}
-
                 <a
                   href={whatsappOrderUrl}
                   target="_blank"
@@ -1151,7 +1300,7 @@ export function Checkout({
               {step === "payment" && (
                 <button
                   type="button"
-                  onClick={sendUssdPrompt}
+                  onClick={() => void sendUssdPrompt()}
                   className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#5A67F5] px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#4956E4]"
                 >
                   <span>Pagar agora</span>
@@ -1162,11 +1311,16 @@ export function Checkout({
               {step === "ussd" && (
                 <button
                   type="button"
-                  onClick={confirmPinPayment}
-                  className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-700"
+                  onClick={() => void checkStatusOnce({ manual: true })}
+                  disabled={checkingNow}
+                  className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:opacity-70"
                 >
-                  <Check size={16} />
-                  <span>Confirmar pagamento</span>
+                  {checkingNow ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <Check size={16} />
+                  )}
+                  <span>{checkingNow ? "A verificar…" : "Verificar confirmação"}</span>
                 </button>
               )}
 
@@ -1180,7 +1334,7 @@ export function Checkout({
                 </button>
               )}
 
-              {(step === "sending_ussd" || step === "confirming") && (
+              {step === "sending_ussd" && (
                 <span className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-[#5A67F5]/75 px-5 text-sm font-bold text-white">
                   <Loader2 size={16} className="animate-spin" />
                   <span>A processar…</span>

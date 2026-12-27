@@ -1,16 +1,36 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { internalError } from "@/lib/errors";
 
-const SUPABASE_URL =
-  import.meta.env["VITE_SUPABASE_URL"] ?? "https://stemtsdnbmzmqlwwmpxi.supabase.co";
-const SUPABASE_ANON_KEY =
-  import.meta.env["VITE_SUPABASE_ANON_KEY"] ??
+function readClientEnv(name: string): string {
+  const raw = import.meta.env[name];
+  return typeof raw === "string" && raw.trim() ? raw.trim() : "";
+}
+
+const DEFAULT_SUPABASE_URL = "https://stemtsdnbmzmqlwwmpxi.supabase.co";
+const DEFAULT_LEGACY_PUBLIC_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InN0ZW10c2RuYm16bXFsd3dtcHhpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA1MjE1ODQsImV4cCI6MjEwNjA5NzU4NH0.PTJGGCCNzhw7Eafap6wJ95-ysyHPt_f3kx8RDt1rbxc";
+
+const SUPABASE_URL = readClientEnv("VITE_SUPABASE_URL") || DEFAULT_SUPABASE_URL;
+
+// Nova chave oficial Supabase: VITE_SUPABASE_PUBLISHABLE_KEY (sb_publishable_...).
+// Mantemos fallback temporário para VITE_SUPABASE_ANON_KEY durante a migração.
+const candidatePublicKey =
+  readClientEnv("VITE_SUPABASE_PUBLISHABLE_KEY") ||
+  readClientEnv("VITE_SUPABASE_ANON_KEY") ||
+  DEFAULT_LEGACY_PUBLIC_KEY;
+
+if (candidatePublicKey.startsWith("sb_secret_")) {
+  throw new Error(
+    "Configuração inválida: nunca coloque uma chave SUPABASE_SECRET_KEY (sb_secret_...) numa variável VITE_*. Use apenas VITE_SUPABASE_PUBLISHABLE_KEY (sb_publishable_...).",
+  );
+}
+
+const SUPABASE_PUBLISHABLE_KEY = candidatePublicKey;
 
 let sharedClient: SupabaseClient | undefined;
 
 function getSupabase(): SupabaseClient {
-  sharedClient ??= createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  sharedClient ??= createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
@@ -25,7 +45,7 @@ function getSupabase(): SupabaseClient {
 let publicSharedClient: SupabaseClient | undefined;
 
 function getPublicSupabase(): SupabaseClient {
-  publicSharedClient ??= createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  publicSharedClient ??= createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
