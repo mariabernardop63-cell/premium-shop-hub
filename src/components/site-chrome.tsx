@@ -699,7 +699,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
                     }`}
                   >
                     <img
-                      src="/payments/mkesh.svg"
+                      src="/payments/mkesh.webp"
                       alt="mKesh"
                       className="h-full w-auto object-contain"
                     />

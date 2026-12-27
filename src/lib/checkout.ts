@@ -234,7 +234,7 @@ export function classifyPaymentFailure(reason?: string | null): {
 export function methodLogo(method: PayMethod): string {
   if (method === "mpesa") return "/payments/mpesa.jpg";
   if (method === "emola") return "/payments/emola.jpg";
-  return "/payments/mkesh.svg";
+  return "/payments/mkesh.webp";
 }
 
 export { formatMT };

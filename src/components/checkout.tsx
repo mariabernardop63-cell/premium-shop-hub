@@ -268,8 +268,16 @@ export function Checkout({
   const [paymentAttempted, setPaymentAttempted] = useState(false);
   const pollTimer = useRef<number | undefined>(undefined);
   const countdownTimer = useRef<number | undefined>(undefined);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const orderRefRef = useRef("");
   const attemptRef = useRef(1);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
+    }
+    window.scrollTo(0, 0);
+  }, [step, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -703,7 +711,10 @@ export function Checkout({
           </div>
 
           {/* Corpo */}
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#F6F7FC]">
+          <div
+            ref={scrollRef}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#F6F7FC]"
+          >
             {/* PASSO 1: ID do jogador / Username + Resumo */}
             {step === "details" && (
               <div className="space-y-4 p-4 sm:p-5">
