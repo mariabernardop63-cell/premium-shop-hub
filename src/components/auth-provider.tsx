@@ -6,6 +6,11 @@ import { touchPresence } from "@/lib/db";
 import { compressImage } from "@/lib/image";
 import { authErrorMessage, supabase } from "@/lib/supabase";
 import type { OrderRow, ProfileRow } from "@/lib/supabase";
+import {
+  GOOGLE_START_PATH,
+  parseSessionBridgeHash,
+  sanitizeOAuthNextPath,
+} from "@/lib/google-oauth";
 
 export type AuthResult = { ok: boolean; error?: string; needsCode?: boolean };
 
@@ -37,6 +42,7 @@ type AuthContextValue = {
   orders: OrderRow[];
   totalSpent: number;
   loading: boolean;
+  profileLoaded: boolean;
   signUp: (input: {
     name: string;
     email: string;
@@ -67,13 +73,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<ProfileRow | null>(null);
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [profileLoaded, setProfileLoaded] = useState(false);
 
   const loadAccount = useCallback(async (nextUser: User | null) => {
     if (!nextUser) {
       setProfile(null);
       setOrders([]);
+      setProfileLoaded(true);
       return;
     }
+    setProfileLoaded(false);
     const [profileResult, ordersResult] = await Promise.all([
       supabase.from("profiles").select("*").eq("id", nextUser.id).maybeSingle(),
       supabase
@@ -116,6 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (profileResult.error === null) setProfile(activeProfile);
     if (ordersResult.error === null) setOrders((ordersResult.data as OrderRow[]) ?? []);
+    setProfileLoaded(true);
 
     // Campanha de convites: se este dispositivo abriu um link /?ref=CODIGO,
     // reclama o convite assim que a sessão e o perfil existirem.
@@ -151,17 +161,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
 
-    supabase.auth
-      .getSession()
-      .then(({ data }: { data: { session: Session | null } }) => {
+    const bootstrapSession = async () => {
+      try {
+        const bridged = parseSessionBridgeHash(window.location.hash);
+        if (bridged) {
+          window.history.replaceState(
+            {},
+            "",
+            `${window.location.pathname}${window.location.search}`,
+          );
+          const { data } = await supabase.auth.setSession({
+            access_token: bridged.accessToken,
+            refresh_token: bridged.refreshToken,
+          });
+          if (!active) return;
+          const nextUser = data.session?.user ?? null;
+          setUser(nextUser);
+          setLoading(false);
+          void loadAccount(nextUser);
+          return;
+        }
+      } catch {
+        // segue para leitura normal da sessão
+      }
+
+      try {
+        const { data }: { data: { session: Session | null } } = await supabase.auth.getSession();
         if (!active) return;
         setUser(data.session?.user ?? null);
         setLoading(false);
         void loadAccount(data.session?.user ?? null);
-      })
-      .catch(() => {
+      } catch {
         if (active) setLoading(false);
-      });
+      }
+    };
+
+    void bootstrapSession();
 
     const {
       data: { subscription },
@@ -238,6 +273,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       orders,
       totalSpent,
       loading,
+      profileLoaded,
       signUp: ({ name, email, password, phone }) =>
         guard(async () => {
           const cleanPhone = phone?.trim() || "";
@@ -273,7 +309,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }),
       signInWithGoogle: (redirectPath = "/conta") =>
         guard(async () => {
-          const target = `${window.location.origin}${redirectPath.startsWith("/") ? redirectPath : "/conta"}`;
+          const safePath = sanitizeOAuthNextPath(redirectPath, "/conta");
+          try {
+            const ctrl = new AbortController();
+            const timer = window.setTimeout(() => ctrl.abort(), 2500);
+            const probe = await fetch(`${GOOGLE_START_PATH}?mode=check`, {
+              cache: "no-store",
+              signal: ctrl.signal,
+            }).finally(() => window.clearTimeout(timer));
+
+            if (probe.ok) {
+              const info = (await probe.json()) as { customDomainReady?: boolean };
+              if (info.customDomainReady) {
+                window.location.assign(`${GOOGLE_START_PATH}?next=${encodeURIComponent(safePath)}`);
+                return { ok: true };
+              }
+            }
+          } catch {
+            // fallback automático para Supabase OAuth caso a rota de domínio próprio falhe
+          }
+
+          const target = `${window.location.origin}${safePath}`;
           const { error } = await supabase.auth.signInWithOAuth({
             provider: "google",
             options: {
@@ -346,6 +402,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           .from("profiles")
           .upsert({ id: user.id, ...patch }, { onConflict: "id" });
         if (error) return { ok: false, error: authErrorMessage(error) };
+        if (typeof patch.phone === "string" && patch.phone.trim()) {
+          await supabase.auth
+            .updateUser({ data: { phone: patch.phone.trim(), whatsapp: patch.phone.trim() } })
+            .catch(() => undefined);
+        }
         await loadAccount(user);
         return { ok: true };
       },
@@ -373,10 +434,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(null);
         setProfile(null);
         setOrders([]);
+        setProfileLoaded(false);
       },
       refresh,
     };
-  }, [user, profile, orders, loading, loadAccount, refresh]);
+  }, [user, profile, orders, loading, profileLoaded, loadAccount, refresh]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

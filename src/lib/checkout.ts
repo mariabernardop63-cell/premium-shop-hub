@@ -25,6 +25,14 @@ export const PAYMENT_HOLDER = "AlphaGamer";
 export const SUPPORT_WHATSAPP_DIGITS = "258866789512";
 export const SUPPORT_WHATSAPP_DISPLAY = "86 678 9512";
 
+export function sellOnWhatsAppUrl(sellerName?: string | null): string {
+  const cleanName = sellerName?.trim();
+  const message = cleanName
+    ? `Olá AlphaGamer! Sou ${cleanName} e quero vender uma conta de jogo.`
+    : "Olá AlphaGamer! Quero vender a minha conta de jogo.";
+  return `https://wa.me/${SUPPORT_WHATSAPP_DIGITS}?text=${encodeURIComponent(message)}`;
+}
+
 export const PRODUCT_LEAD_TIME = "2 a 3 dias úteis";
 export const RECHARGE_LEAD_TIME = "5 a 30 minutos";
 

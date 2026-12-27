@@ -48,7 +48,7 @@ const GAMES = [
 ];
 
 const inputClass =
-  "h-11 w-full rounded-md border border-input bg-background px-3.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25";
+  "h-11 w-full rounded-xl border border-slate-200 bg-[#F6F7FC] px-3.5 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#5A67F5] focus:bg-white focus:ring-2 focus:ring-[#5A67F5]/15";
 
 const normalizePhone = (value: string) => {
   const digits = value.replace(/\D/g, "");
@@ -234,20 +234,20 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
         type="button"
         aria-label="Fechar"
         onClick={onClose}
-        className="absolute inset-0 bg-black/70 backdrop-blur-[2px]"
+        className="absolute inset-0 bg-slate-900/45 backdrop-blur-[2px]"
       />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Vender conta"
-        className="relative z-10 max-h-[88vh] w-full overflow-y-auto rounded-t-2xl border border-border bg-surface p-4 shadow-2xl sm:max-w-lg sm:rounded-2xl sm:p-5"
+        className="relative z-10 max-h-[88vh] w-full overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 text-slate-900 shadow-[0_24px_60px_rgba(15,23,42,0.18)] sm:max-w-lg sm:rounded-3xl sm:p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="font-mono text-[11px] uppercase tracking-widest text-accent">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#5A67F5]">
               Vender conta
             </p>
-            <h2 className="mt-0.5 font-display text-lg font-semibold">
+            <h2 className="mt-0.5 text-lg font-bold text-slate-900">
               {step === "terms" && "Termos da venda"}
               {step === "recharge" && GATE_TITLE[gate]}
               {step === "form" && "Dados da conta"}
@@ -259,43 +259,43 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
             type="button"
             onClick={onClose}
             aria-label="Fechar"
-            className="grid size-8 shrink-0 place-items-center rounded-md border border-border text-muted-foreground transition-colors hover:text-foreground"
+            className="grid size-9 shrink-0 place-items-center rounded-xl border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900"
           >
-            <X size={15} />
+            <X size={16} />
           </button>
         </div>
 
         {/* ---------------------------------------------------------- termos */}
         {step === "terms" && (
           <div className="mt-4 space-y-3">
-            <div className="rounded-xl border border-border bg-background p-3.5">
-              <ul className="space-y-2.5 text-sm leading-relaxed text-muted-foreground">
+            <div className="rounded-2xl border border-slate-200 bg-[#F6F7FC] p-4">
+              <ul className="space-y-2.5 text-sm leading-relaxed text-slate-600">
                 <li className="flex gap-2">
-                  <ShieldCheck size={16} className="mt-0.5 shrink-0 text-accent" />
+                  <ShieldCheck size={16} className="mt-0.5 shrink-0 text-[#5A67F5]" />
                   <span>
-                    Ao vender, o <strong className="text-foreground">login principal</strong> é
+                    Ao vender, o <strong className="text-slate-900">login principal</strong> é
                     entregue à equipa técnica da AlphaGamer.
                   </span>
                 </li>
                 <li className="flex gap-2">
-                  <ShieldCheck size={16} className="mt-0.5 shrink-0 text-accent" />
+                  <ShieldCheck size={16} className="mt-0.5 shrink-0 text-[#5A67F5]" />
                   <span>
                     Tu ficas apenas com o{" "}
-                    <strong className="text-foreground">login secundário</strong> (email de
+                    <strong className="text-slate-900">login secundário</strong> (email de
                     recuperação) para efeitos de suporte.
                   </span>
                 </li>
                 <li className="flex gap-2">
-                  <ShieldCheck size={16} className="mt-0.5 shrink-0 text-accent" />
+                  <ShieldCheck size={16} className="mt-0.5 shrink-0 text-[#5A67F5]" />
                   <span>
-                    Podes pedir devolução até <strong className="text-foreground">7 dias</strong>{" "}
+                    Podes pedir devolução até <strong className="text-slate-900">7 dias</strong>{" "}
                     depois da venda, caso a conta tenha problema comprovado.
                   </span>
                 </li>
                 <li className="flex gap-2">
-                  <ShieldCheck size={16} className="mt-0.5 shrink-0 text-accent" />
+                  <ShieldCheck size={16} className="mt-0.5 shrink-0 text-[#5A67F5]" />
                   <span>
-                    A AlphaGamer fica com <strong className="text-foreground">25%</strong> do valor
+                    A AlphaGamer fica com <strong className="text-slate-900">25%</strong> do valor
                     combinado; os restantes 75% são pagos a ti.
                   </span>
                 </li>
@@ -305,11 +305,11 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
             <button
               type="button"
               onClick={acceptTerms}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#5A67F5] text-sm font-semibold text-white transition-colors hover:bg-[#4956E4]"
             >
               Concordo com os termos
             </button>
-            <p className="text-center text-[11px] text-muted-foreground">
+            <p className="text-center text-[11px] text-slate-400">
               Esta mensagem deixa de aparecer depois de aceitares.
             </p>
           </div>
@@ -319,7 +319,7 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
         {step === "recharge" && (
           <div className="mt-4 space-y-3">
             {gate === "checking" && (
-              <div className="flex items-center justify-center gap-2 rounded-xl border border-border bg-background px-4 py-6 text-sm text-muted-foreground">
+              <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-[#F6F7FC] px-4 py-6 text-sm text-slate-500">
                 <Loader2 size={15} className="animate-spin" /> A verificar o teu histórico de
                 recargas…
               </div>
@@ -327,8 +327,8 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
 
             {gate === "approved" && (
               <>
-                <div className="rounded-xl border border-[#0f9d58]/45 bg-[#0f9d58]/15 p-4 text-sm font-medium leading-relaxed text-[#4ade80]">
-                  <span className="font-display block text-[15px] font-semibold">
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium leading-relaxed text-emerald-800">
+                  <span className="block text-[15px] font-bold text-emerald-900">
                     Recarga confirmada
                   </span>
                   <span className="mt-1 block">
@@ -338,7 +338,7 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
                 <button
                   type="button"
                   onClick={() => setStep("form")}
-                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#5A67F5] text-sm font-semibold text-white transition-colors hover:bg-[#4956E4]"
                 >
                   Continuar para o formulário
                 </button>
@@ -347,33 +347,33 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
 
             {gate === "none" && (
               <>
-                <div className="rounded-xl border border-amber-400/55 bg-amber-400/15 p-4 text-sm font-medium leading-relaxed text-amber-200">
-                  <span className="font-display block text-[15px] font-semibold text-amber-100">
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-medium leading-relaxed text-amber-800">
+                  <span className="block text-[15px] font-bold text-amber-900">
                     Ainda não tens nenhuma recarga
                   </span>
                   <span className="mt-1.5 block">
                     Para vender, a tua conta precisa de ter feito{" "}
-                    <strong className="font-semibold text-amber-100">pelo menos uma recarga</strong>{" "}
+                    <strong className="font-semibold text-amber-950">pelo menos uma recarga</strong>{" "}
                     e de ela estar{" "}
-                    <strong className="font-semibold text-amber-100">confirmada</strong> pela
+                    <strong className="font-semibold text-amber-950">confirmada</strong> pela
                     equipa. É a nossa forma de garantir vendedores reais na plataforma.
                   </span>
                 </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  Vai a <strong className="text-foreground">Mais vendidos</strong>, escolhe um
-                  pacote de recarga e volta aqui — guardamos o teu progresso.
+                <p className="text-xs leading-relaxed text-slate-500">
+                  Vai a <strong className="text-slate-900">Mais vendidos</strong>, escolhe um pacote
+                  de recarga e volta aqui — guardamos o teu progresso.
                 </p>
                 <button
                   type="button"
                   onClick={() => goto("#produtos")}
-                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#5A67F5] text-sm font-semibold text-white transition-colors hover:bg-[#4956E4]"
                 >
                   Ir para Mais vendidos
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="h-10 w-full rounded-md border border-border text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  className="h-10 w-full rounded-2xl border border-slate-200 bg-white text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
                 >
                   Agora não
                 </button>
@@ -382,14 +382,14 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
 
             {gate === "pending" && (
               <>
-                <div className="rounded-xl border border-amber-400/55 bg-amber-400/15 p-4 text-sm font-medium leading-relaxed text-amber-200">
-                  <span className="font-display block text-[15px] font-semibold text-amber-100">
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-medium leading-relaxed text-amber-800">
+                  <span className="block text-[15px] font-bold text-amber-900">
                     A tua recarga ainda não foi confirmada
                   </span>
                   <span className="mt-1.5 block">
                     Já tens uma recarga pedida, mas a equipa ainda não a marcou como{" "}
-                    <strong className="font-semibold text-amber-100">paga</strong> ou{" "}
-                    <strong className="font-semibold text-amber-100">concluída</strong>. Até lá não
+                    <strong className="font-semibold text-amber-950">paga</strong> ou{" "}
+                    <strong className="font-semibold text-amber-950">concluída</strong>. Até lá não
                     é possível enviar contas para venda.
                   </span>
                 </div>
@@ -397,7 +397,7 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
                   type="button"
                   onClick={() => void recheck()}
                   disabled={rechecking}
-                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-55"
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#5A67F5] text-sm font-semibold text-white transition-colors hover:bg-[#4956E4] disabled:opacity-55"
                 >
                   {rechecking ? (
                     <>
@@ -412,14 +412,14 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
                 <button
                   type="button"
                   onClick={() => goto("#produtos")}
-                  className="h-10 w-full rounded-md border border-border text-sm font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+                  className="h-10 w-full rounded-2xl border border-slate-200 bg-white text-sm font-semibold text-slate-600 transition-colors hover:border-[#5A67F5]/40 hover:text-slate-900"
                 >
                   Fazer nova recarga
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="h-10 w-full rounded-md text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  className="h-10 w-full rounded-2xl text-sm font-medium text-slate-500 transition-colors hover:text-slate-900"
                 >
                   Agora não
                 </button>
@@ -428,8 +428,8 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
 
             {gate === "rejected" && (
               <>
-                <div className="rounded-xl border border-red-400/55 bg-red-400/15 p-4 text-sm font-medium leading-relaxed text-red-200">
-                  <span className="font-display block text-[15px] font-semibold text-red-100">
+                <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-medium leading-relaxed text-rose-800">
+                  <span className="block text-[15px] font-bold text-rose-900">
                     A tua recarga foi recusada
                   </span>
                   <span className="mt-1.5 block">
@@ -440,7 +440,7 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
                 <button
                   type="button"
                   onClick={() => goto("#produtos")}
-                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#5A67F5] text-sm font-semibold text-white transition-colors hover:bg-[#4956E4]"
                 >
                   Ativar nova recarga
                 </button>
@@ -448,14 +448,14 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
                   type="button"
                   onClick={() => void recheck()}
                   disabled={rechecking}
-                  className="h-10 w-full rounded-md border border-border text-sm font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground disabled:opacity-55"
+                  className="h-10 w-full rounded-2xl border border-slate-200 bg-white text-sm font-semibold text-slate-600 transition-colors hover:border-[#5A67F5]/40 hover:text-slate-900 disabled:opacity-55"
                 >
                   {rechecking ? "A verificar…" : "Verificar novamente"}
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="h-10 w-full rounded-md text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  className="h-10 w-full rounded-2xl text-sm font-medium text-slate-500 transition-colors hover:text-slate-900"
                 >
                   Agora não
                 </button>
@@ -464,8 +464,8 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
 
             {gate === "error" && (
               <>
-                <div className="rounded-xl border border-red-400/55 bg-red-400/15 p-4 text-sm font-medium leading-relaxed text-red-200">
-                  <span className="font-display block text-[15px] font-semibold text-red-100">
+                <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-medium leading-relaxed text-rose-800">
+                  <span className="block text-[15px] font-bold text-rose-900">
                     Não foi possível confirmar a recarga
                   </span>
                   <span className="mt-1.5 block">
@@ -476,7 +476,7 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
                   type="button"
                   onClick={() => void recheck()}
                   disabled={rechecking}
-                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-55"
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#5A67F5] text-sm font-semibold text-white transition-colors hover:bg-[#4956E4] disabled:opacity-55"
                 >
                   {rechecking ? (
                     <>
@@ -491,7 +491,7 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
                 <button
                   type="button"
                   onClick={onClose}
-                  className="h-10 w-full rounded-md text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  className="h-10 w-full rounded-2xl text-sm font-medium text-slate-500 transition-colors hover:text-slate-900"
                 >
                   Agora não
                 </button>
@@ -511,8 +511,8 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
                   onClick={() => setGame(entry.id)}
                   className={
                     game === entry.id
-                      ? "rounded-md border border-primary bg-primary/10 px-3 py-2.5 text-sm font-medium text-primary"
-                      : "rounded-md border border-border bg-background px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:border-primary/50"
+                      ? "rounded-xl border border-[#5A67F5] bg-[#5A67F5]/10 px-3 py-2.5 text-sm font-semibold text-[#5A67F5]"
+                      : "rounded-xl border border-slate-200 bg-[#F6F7FC] px-3 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:border-[#5A67F5]/40 hover:text-slate-900"
                   }
                 >
                   {entry.label}
@@ -520,7 +520,7 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
               ))}
             </div>
 
-            <div className="flex rounded-md border border-border bg-background p-1">
+            <div className="flex rounded-xl border border-slate-200 bg-[#F6F7FC] p-1">
               {(["email", "facebook"] as const).map((option) => (
                 <button
                   key={option}
@@ -528,8 +528,8 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
                   onClick={() => setMethod(option)}
                   className={
                     method === option
-                      ? "flex-1 rounded bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground"
-                      : "flex-1 rounded px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                      ? "flex-1 rounded-lg bg-[#5A67F5] px-3 py-2 text-sm font-semibold text-white"
+                      : "flex-1 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:text-slate-900"
                   }
                 >
                   {option === "email" ? "Email + password" : "Facebook"}
@@ -539,7 +539,7 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
 
             {method === "facebook" && (
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                   Email de recuperação (opcional)
                 </label>
                 <input
@@ -557,7 +557,7 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
             {method === "email" && (
               <>
                 <div>
-                  <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     Email da conta
                   </label>
                   <input
@@ -571,7 +571,7 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     Password da conta
                   </label>
                   <input
@@ -587,7 +587,7 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
             )}
 
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                 Telemóvel / WhatsApp
               </label>
               <input
@@ -602,7 +602,7 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                 Observações (opcional)
               </label>
               <textarea
@@ -611,21 +611,21 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
                 rows={3}
                 maxLength={400}
                 placeholder="Nível, skins, PIN do email…"
-                className="w-full resize-none rounded-md border border-input bg-background px-3.5 py-2.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                className="w-full resize-none rounded-xl border border-slate-200 bg-[#F6F7FC] px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#5A67F5] focus:bg-white focus:ring-2 focus:ring-[#5A67F5]/15"
               />
             </div>
 
-            {error && <p className="text-xs font-medium text-destructive">{error}</p>}
+            {error && <p className="text-xs font-medium text-rose-600">{error}</p>}
 
             <button
               type="button"
               onClick={() => void submit()}
               disabled={!formOk}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#5A67F5] text-sm font-semibold text-white transition-colors hover:bg-[#4956E4] disabled:opacity-45"
             >
               Enviar conta para avaliação
             </button>
-            <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
+            <p className="text-center text-[11px] leading-relaxed text-slate-500">
               O pedido fica pendente até a equipa verificar os dados. Vais acompanhar tudo no teu
               perfil.
             </p>
@@ -634,7 +634,7 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
 
         {/* ------------------------------------------------------- sending */}
         {step === "sending" && (
-          <div className="mt-4 flex items-center justify-center gap-2 rounded-xl border border-border bg-background px-4 py-8 text-sm text-muted-foreground">
+          <div className="mt-4 flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-[#F6F7FC] px-4 py-8 text-sm text-slate-500">
             <Loader2 size={16} className="animate-spin" /> A enviar a tua conta…
           </div>
         )}
@@ -642,29 +642,27 @@ export function SellAccountModal({ onClose }: { onClose: () => void }) {
         {/* ---------------------------------------------------------- done */}
         {step === "done" && (
           <div className="mt-4 space-y-3 text-center">
-            <div className="rounded-xl border border-[#0f9d58]/35 bg-[#0f9d58]/10 p-4">
-              <p className="font-display text-base font-semibold text-[#0f9d58]">
-                Recebemos a tua conta
-              </p>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+              <p className="text-base font-bold text-emerald-700">Recebemos a tua conta</p>
+              <p className="mt-1 text-sm leading-relaxed text-slate-600">
                 A equipa verifica os dados e confirma no painel. Aparece no teu perfil como{" "}
-                <strong className="text-foreground">pendente</strong> até ser verificado.
+                <strong className="text-slate-900">pendente</strong> até ser verificado.
               </p>
             </div>
-            <dl className="rounded-xl border border-border bg-background p-3.5 text-left">
+            <dl className="rounded-2xl border border-slate-200 bg-[#F6F7FC] p-3.5 text-left">
               <div className="flex justify-between gap-3 py-1 text-sm">
-                <dt className="text-muted-foreground">Referência</dt>
-                <dd className="font-mono font-semibold">{reference}</dd>
+                <dt className="text-slate-500">Referência</dt>
+                <dd className="font-mono font-semibold text-slate-900">{reference}</dd>
               </div>
               <div className="flex justify-between gap-3 py-1 text-sm">
-                <dt className="text-muted-foreground">Enviado</dt>
-                <dd className="font-medium">{placedAt}</dd>
+                <dt className="text-slate-500">Enviado</dt>
+                <dd className="font-medium text-slate-900">{placedAt}</dd>
               </div>
             </dl>
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#5A67F5] text-sm font-semibold text-white transition-colors hover:bg-[#4956E4]"
             >
               Concluir
             </button>

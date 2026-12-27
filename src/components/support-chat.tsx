@@ -401,15 +401,15 @@ export function SupportChat({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="ag-overlay fixed inset-0 z-50 bg-black/70 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:pointer-events-none" />
+        <DialogPrimitive.Overlay className="ag-overlay fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:pointer-events-none" />
         <DialogPrimitive.Content
           className={cn(
-            "fixed inset-0 z-50 flex h-dvh flex-col overflow-hidden bg-background outline-none",
-            "sm:inset-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:h-[min(720px,calc(100dvh-2rem))] sm:w-[min(calc(100%-2rem),26rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:overflow-hidden sm:rounded-2xl sm:border sm:border-border sm:shadow-2xl",
+            "fixed inset-0 z-50 flex h-dvh flex-col overflow-hidden bg-white text-slate-900 outline-none",
+            "sm:inset-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:h-[min(720px,calc(100dvh-2rem))] sm:w-[min(calc(100%-2rem),27rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:overflow-hidden sm:rounded-3xl sm:border sm:border-slate-200 sm:shadow-[0_24px_60px_rgba(15,23,42,0.18)]",
             "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:pointer-events-none",
           )}
         >
-          <header className="flex shrink-0 items-center gap-3 bg-primary px-3 py-2.5 text-primary-foreground sm:rounded-t-2xl sm:px-4">
+          <header className="flex shrink-0 items-center gap-3 bg-[#5A67F5] px-3.5 py-3 text-white sm:rounded-t-3xl sm:px-4">
             <button
               type="button"
               onClick={() => onOpenChange(false)}
@@ -425,13 +425,13 @@ export function SupportChat({
                 aria-hidden="true"
                 className="size-8 object-contain"
               />
-              <span className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-primary bg-[#25D366]" />
+              <span className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-[#5A67F5] bg-[#25D366]" />
             </span>
             <div className="min-w-0 flex-1 leading-tight">
-              <DialogPrimitive.Title className="truncate font-display text-[15px] font-semibold">
+              <DialogPrimitive.Title className="truncate text-[15px] font-bold text-white">
                 Suporte AlphaGamer
               </DialogPrimitive.Title>
-              <p className="truncate text-[12px] text-primary-foreground/85">
+              <p className="truncate text-[12px] text-white/80">
                 {typing
                   ? "a escrever…"
                   : showSetup
@@ -458,36 +458,34 @@ export function SupportChat({
           <div
             ref={listRef}
             aria-live="polite"
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#0b0e13] px-3 py-4 sm:px-4"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#F6F7FC] px-3 py-4 sm:px-4"
             style={{
               backgroundImage:
-                "radial-gradient(circle at 1px 1px, rgba(255,255,255,0.035) 1px, transparent 0)",
+                "radial-gradient(circle at 1px 1px, rgba(15,23,42,0.045) 1px, transparent 0)",
               backgroundSize: "18px 18px",
             }}
           >
-            <div className="flex min-h-full flex-col justify-end gap-2">
+            <div className="flex min-h-full flex-col justify-end gap-2.5">
               <div className="flex justify-center pb-2">
-                <span className="rounded-md bg-[#18222d] px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-sm">
+                <span className="rounded-full border border-slate-200/80 bg-white px-3 py-1 text-[11px] font-medium text-slate-500 shadow-xs">
                   Hoje · {dayLabel}
                 </span>
               </div>
 
               {messages === null && !showSetup && (
-                <p className="py-6 text-center text-sm text-muted-foreground">
-                  A carregar a conversa…
-                </p>
+                <p className="py-6 text-center text-sm text-slate-500">A carregar a conversa…</p>
               )}
 
               {showSetup && (
-                <div className="mx-auto max-w-[34ch] rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3.5 text-center">
-                  <p className="text-sm font-medium">Chat indisponível de momento</p>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                <div className="mx-auto max-w-[34ch] rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-center">
+                  <p className="text-sm font-bold text-slate-900">Chat indisponível de momento</p>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
                     Não foi possível guardar a conversa. Tenta novamente dentro de instantes.
                   </p>
                   <button
                     type="button"
                     onClick={() => void bootstrap()}
-                    className="mt-2.5 rounded-full border border-amber-400/40 px-3 py-1.5 text-xs font-medium text-amber-400 transition-colors hover:bg-amber-400/15"
+                    className="mt-2.5 rounded-full border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-100"
                   >
                     Tentar novamente
                   </button>
@@ -516,19 +514,19 @@ export function SupportChat({
                     >
                       <div
                         className={cn(
-                          "max-w-[85%] px-3 py-2 text-sm leading-snug shadow-sm",
+                          "max-w-[85%] px-3.5 py-2.5 text-sm leading-snug shadow-xs",
                           mine
-                            ? "rounded-2xl rounded-tr-md bg-primary text-primary-foreground"
-                            : "rounded-2xl rounded-tl-md bg-[#1a2230] text-foreground",
+                            ? "rounded-2xl rounded-tr-md bg-[#5A67F5] text-white"
+                            : "rounded-2xl rounded-tl-md border border-slate-200/80 bg-white text-slate-800",
                         )}
                       >
                         {!mine && badge && (
                           <span
                             className={cn(
-                              "mb-1 inline-flex items-center gap-1 rounded-sm px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide",
+                              "mb-1 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide",
                               message.sender === "admin"
-                                ? "bg-accent/20 text-accent"
-                                : "bg-primary/20 text-primary",
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-[#5A67F5]/10 text-[#5A67F5]",
                             )}
                           >
                             {message.sender === "admin" ? (
@@ -542,12 +540,12 @@ export function SupportChat({
                         <span className="whitespace-pre-wrap break-words">{message.body}</span>
                         <span
                           className={cn(
-                            "mt-0.5 flex items-center justify-end gap-1 text-[10px] leading-none",
-                            mine ? "text-primary-foreground/75" : "text-muted-foreground",
+                            "mt-1 flex items-center justify-end gap-1 text-[10px] leading-none tabular-nums",
+                            mine ? "text-white/75" : "text-slate-400",
                           )}
                         >
                           {stamp(message.created_at)}
-                          {mine && <CheckCheck size={13} className="text-primary-foreground/80" />}
+                          {mine && <CheckCheck size={13} className="text-white/85" />}
                         </span>
                       </div>
                     </div>
@@ -556,11 +554,11 @@ export function SupportChat({
 
               {typing && (
                 <div className="flex justify-start">
-                  <div className="flex items-center gap-1.5 rounded-2xl rounded-tl-md bg-[#1a2230] px-4 py-3.5 shadow-sm">
+                  <div className="flex items-center gap-1.5 rounded-2xl rounded-tl-md border border-slate-200/80 bg-white px-4 py-3.5 shadow-xs">
                     {[0, 150, 300].map((delay) => (
                       <span
                         key={delay}
-                        className="size-1.5 animate-bounce rounded-full bg-muted-foreground"
+                        className="size-1.5 animate-bounce rounded-full bg-slate-400"
                         style={{ animationDelay: `${delay}ms`, animationDuration: "1s" }}
                       />
                     ))}
@@ -569,7 +567,7 @@ export function SupportChat({
               )}
 
               {notice && (
-                <p className="pt-2 text-center text-[11px] leading-relaxed text-amber-400">
+                <p className="pt-2 text-center text-[11px] font-medium leading-relaxed text-amber-700">
                   {notice}
                 </p>
               )}
@@ -577,7 +575,7 @@ export function SupportChat({
           </div>
 
           {!showSetup && (
-            <div className="shrink-0 bg-[#0b0e13] px-3 pt-2 sm:px-4">
+            <div className="shrink-0 border-t border-slate-100 bg-white px-3 pt-2.5 sm:px-4">
               <div className="flex gap-2 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {QUICK_REPLIES.map((reply) => (
                   <button
@@ -590,7 +588,7 @@ export function SupportChat({
                       }
                       void send(reply);
                     }}
-                    className="shrink-0 rounded-full border border-primary/35 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20"
+                    className="shrink-0 rounded-full border border-[#5A67F5]/25 bg-[#5A67F5]/8 px-3 py-1.5 text-xs font-semibold text-[#5A67F5] transition-colors hover:bg-[#5A67F5]/15"
                   >
                     {reply}
                   </button>
@@ -605,29 +603,29 @@ export function SupportChat({
                 event.preventDefault();
                 void send(draft);
               }}
-              className="flex shrink-0 items-end gap-2 bg-[#0b0e13] px-3 pb-3 pt-1 sm:px-4"
+              className="flex shrink-0 items-end gap-2 bg-white px-3 pb-3 pt-1 sm:px-4"
               style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
             >
-              <div className="flex min-h-11 flex-1 items-center gap-1 rounded-full bg-[#1a2230] pl-3 pr-1.5">
+              <div className="flex min-h-11 flex-1 items-center gap-1 rounded-full border border-slate-200 bg-[#F6F7FC] pl-3.5 pr-1.5 focus-within:border-[#5A67F5] focus-within:bg-white">
                 <input
                   ref={inputRef}
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
                   aria-label="Mensagem"
                   placeholder="Mensagem"
-                  className="min-w-0 flex-1 bg-transparent py-2.5 text-sm outline-none placeholder:text-muted-foreground"
+                  className="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-slate-900 outline-none placeholder:text-slate-400"
                 />
                 <button
                   type="button"
                   aria-label="Anexar"
-                  className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:text-foreground"
+                  className="grid size-8 shrink-0 place-items-center rounded-full text-slate-400 transition-colors hover:text-slate-700"
                 >
                   <Paperclip size={17} />
                 </button>
                 <button
                   type="button"
                   aria-label="Emojis"
-                  className="hidden size-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:text-foreground sm:grid"
+                  className="hidden size-8 shrink-0 place-items-center rounded-full text-slate-400 transition-colors hover:text-slate-700 sm:grid"
                 >
                   <Smile size={18} />
                 </button>
@@ -636,7 +634,7 @@ export function SupportChat({
                 type="submit"
                 disabled={!draft.trim() || busy}
                 aria-label="Enviar mensagem"
-                className="grid size-11 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-45"
+                className="grid size-11 shrink-0 place-items-center rounded-full bg-[#5A67F5] text-white transition-colors hover:bg-[#4956E4] disabled:pointer-events-none disabled:opacity-45"
               >
                 <Send size={18} />
               </button>

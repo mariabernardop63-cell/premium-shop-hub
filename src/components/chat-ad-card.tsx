@@ -24,19 +24,19 @@ export function ChatAdCard({ index, onSell, onClose }: ChatAdCardProps) {
 
   return (
     <div className="my-1.5 flex justify-center px-1">
-      <div className="w-full max-w-[26rem] overflow-hidden rounded-xl border border-primary/30 bg-gradient-to-br from-primary/15 via-[#18222d] to-[#18222d] px-3.5 py-3 shadow-md">
+      <div className="w-full max-w-[26rem] overflow-hidden rounded-2xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-[0_6px_18px_rgba(24,35,89,0.06)]">
         <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-widest text-accent">
-            <Icon size={11} aria-hidden="true" />
+          <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#5A67F5]">
+            <Icon size={12} aria-hidden="true" />
             {ad.tag}
           </span>
-          <span className="rounded-sm bg-white/10 px-1.5 py-px font-mono text-[9px] uppercase tracking-wide text-[#8696a0]">
+          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-500">
             Anúncio
           </span>
         </div>
-        <p className="mt-1.5 font-display text-sm font-semibold text-white">{ad.title}</p>
-        <p className="mt-0.5 text-[12px] leading-snug text-[#8696a0]">{ad.text}</p>
-        <div className="mt-2.5 flex justify-end">
+        <p className="mt-1.5 text-sm font-bold text-slate-900">{ad.title}</p>
+        <p className="mt-0.5 text-xs leading-snug text-slate-500">{ad.text}</p>
+        <div className="mt-3 flex justify-end">
           {variant === 0 && (
             <button
               type="button"
@@ -53,7 +53,7 @@ export function ChatAdCard({ index, onSell, onClose }: ChatAdCardProps) {
                   group: "Recargas",
                 });
               }}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#5A67F5] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#4956E4]"
             >
               {ad.cta}
             </button>
@@ -62,7 +62,7 @@ export function ChatAdCard({ index, onSell, onClose }: ChatAdCardProps) {
             <Link
               to="/acc"
               onClick={onClose}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#0f9d58] px-3 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
             >
               {ad.cta}
             </Link>
@@ -74,7 +74,7 @@ export function ChatAdCard({ index, onSell, onClose }: ChatAdCardProps) {
                 onClose();
                 requireAuth(() => onSell());
               }}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#25D366] px-3 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#25D366] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1FB858]"
             >
               {ad.cta}
             </button>
@@ -83,7 +83,7 @@ export function ChatAdCard({ index, onSell, onClose }: ChatAdCardProps) {
             <Link
               to="/loja"
               onClick={onClose}
-              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-accent-foreground transition-opacity hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#5A67F5] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#4956E4]"
             >
               {ad.cta}
             </Link>
@@ -95,7 +95,7 @@ export function ChatAdCard({ index, onSell, onClose }: ChatAdCardProps) {
                 onClose();
                 requireAuth(() => openProfile());
               }}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#5A67F5] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#4956E4]"
             >
               {ad.cta}
             </button>
@@ -113,7 +113,7 @@ export function ChatAdCard({ index, onSell, onClose }: ChatAdCardProps) {
                   subtitle: "Free Fire África",
                 });
               }}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#5A67F5] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#4956E4]"
             >
               {ad.cta}
             </button>

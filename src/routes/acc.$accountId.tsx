@@ -281,18 +281,18 @@ function AccountDetails() {
 
       <DialogPrimitive.Root open={negOpen} onOpenChange={setNegOpen}>
         <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay className="ag-overlay fixed inset-0 z-50 bg-black/75 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:pointer-events-none" />
+          <DialogPrimitive.Overlay className="ag-overlay fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:pointer-events-none" />
 
           <DialogPrimitive.Content
             aria-describedby={undefined}
             className={cn(
-              "fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-background outline-none",
-              "sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:w-[min(calc(100%-2rem),26rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:overflow-y-auto sm:rounded-2xl sm:border sm:border-border sm:bg-surface sm:shadow-2xl",
+              "fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-white text-slate-900 outline-none",
+              "sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:w-[min(calc(100%-2rem),27rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:overflow-y-auto sm:rounded-3xl sm:border sm:border-slate-200 sm:shadow-[0_24px_60px_rgba(15,23,42,0.18)]",
               "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:pointer-events-none",
             )}
           >
-            <div className="flex-1 overflow-y-auto p-5">
-              <DialogPrimitive.Title className="font-display text-lg font-bold">
+            <div className="flex-1 overflow-y-auto p-6">
+              <DialogPrimitive.Title className="text-lg font-bold text-slate-900">
                 {negSent
                   ? "Proposta enviada"
                   : !negotiable
@@ -302,14 +302,14 @@ function AccountDetails() {
 
               {negSent ? (
                 <>
-                  <div className="mt-3 rounded-lg border border-[#0f9d58]/30 bg-[#0f9d58]/10 p-3.5 text-sm leading-relaxed text-foreground">
-                    A tua proposta chegou à equipa. Vamos te contactar pelo teu WhatsApp assim que
-                    pudermos.
+                  <div className="mt-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm leading-relaxed text-emerald-800">
+                    A tua proposta chegou à equipa. Vamos contactar-te pelo teu WhatsApp assim que
+                    possível.
                   </div>
                   <DialogPrimitive.Close asChild>
                     <button
                       type="button"
-                      className="mt-4 inline-flex h-10 w-full items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                      className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-2xl bg-[#5A67F5] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#4956E4]"
                     >
                       Fechar
                     </button>
@@ -317,11 +317,11 @@ function AccountDetails() {
                 </>
               ) : !negotiable ? (
                 <>
-                  <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-400/40 bg-amber-400/10 p-3.5 text-sm leading-relaxed text-amber-600 dark:text-amber-400">
-                    <Info size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  <div className="mt-3 flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-800">
+                    <Info size={16} className="mt-0.5 shrink-0 text-amber-600" aria-hidden="true" />
                     <span>
                       Esta conta não está permitida para negociação. Só é possível fazer compra
-                      directa.
+                      direta.
                     </span>
                   </div>
                   <button
@@ -338,14 +338,14 @@ function AccountDetails() {
                         detail: account.summary,
                       });
                     }}
-                    className="mt-4 inline-flex h-10 w-full items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                    className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-2xl bg-[#5A67F5] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#4956E4]"
                   >
                     Comprar conta
                   </button>
                   <DialogPrimitive.Close asChild>
                     <button
                       type="button"
-                      className="mt-2 inline-flex h-10 w-full items-center justify-center rounded-md border border-border px-5 text-sm font-medium transition-colors hover:border-primary/60"
+                      className="mt-2 inline-flex h-11 w-full items-center justify-center rounded-2xl border border-slate-200 bg-white px-5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
                     >
                       Fechar
                     </button>
@@ -353,16 +353,16 @@ function AccountDetails() {
                 </>
               ) : (
                 <>
-                  <p className="mt-1 text-sm text-muted-foreground">
+                  <p className="mt-1 text-sm text-slate-500">
                     Indica o valor que queres oferecer e o teu WhatsApp — a equipa responde-te
-                    directo.
+                    direto.
                   </p>
 
                   <div className="mt-4 space-y-3">
                     <div>
                       <label
                         htmlFor="neg-value"
-                        className="block font-mono text-[11px] uppercase tracking-widest text-muted-foreground"
+                        className="block text-xs font-semibold text-slate-700"
                       >
                         Valor que queres oferecer (MT)
                       </label>
@@ -372,13 +372,13 @@ function AccountDetails() {
                         value={negValue}
                         onChange={(event) => setNegValue(event.target.value)}
                         placeholder="Ex.: 450"
-                        className="mt-1.5 h-10 w-full rounded-md border border-input bg-surface px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-[#F6F7FC] px-3.5 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#5A67F5] focus:bg-white focus:ring-2 focus:ring-[#5A67F5]/15"
                       />
                     </div>
                     <div>
                       <label
                         htmlFor="neg-phone"
-                        className="block font-mono text-[11px] uppercase tracking-widest text-muted-foreground"
+                        className="block text-xs font-semibold text-slate-700"
                       >
                         O teu WhatsApp
                       </label>
@@ -388,18 +388,18 @@ function AccountDetails() {
                         value={negWhats}
                         onChange={(event) => setNegWhats(event.target.value)}
                         placeholder="84 123 4567"
-                        className="mt-1.5 h-10 w-full rounded-md border border-input bg-surface px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-[#F6F7FC] px-3.5 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-[#5A67F5] focus:bg-white focus:ring-2 focus:ring-[#5A67F5]/15"
                       />
                     </div>
                   </div>
 
-                  {negError && <p className="mt-3 text-xs text-destructive">{negError}</p>}
+                  {negError && <p className="mt-3 text-xs font-medium text-rose-600">{negError}</p>}
 
                   <button
                     type="button"
                     onClick={() => void submitNegotiation()}
                     disabled={negBusy}
-                    className="mt-4 inline-flex h-10 w-full items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-60"
+                    className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-2xl bg-[#5A67F5] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#4956E4] disabled:pointer-events-none disabled:opacity-60"
                   >
                     {negBusy ? "A enviar…" : "Enviar proposta"}
                   </button>
@@ -407,7 +407,7 @@ function AccountDetails() {
                   <DialogPrimitive.Close asChild>
                     <button
                       type="button"
-                      className="mt-2 inline-flex h-10 w-full items-center justify-center rounded-md border border-border px-5 text-sm font-medium transition-colors hover:border-primary/60"
+                      className="mt-2 inline-flex h-11 w-full items-center justify-center rounded-2xl border border-slate-200 bg-white px-5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
                     >
                       Cancelar
                     </button>

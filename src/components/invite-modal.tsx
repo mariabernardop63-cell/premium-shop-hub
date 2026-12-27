@@ -46,43 +46,44 @@ export function InviteModal({ onContinue }: { onContinue: () => void }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="ag-overlay fixed inset-0 z-50 bg-black/70 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:pointer-events-none" />
+        <DialogPrimitive.Overlay className="ag-overlay fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:pointer-events-none" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
-          className="fixed left-1/2 top-1/2 z-50 w-[min(calc(100%-1.5rem),22rem)] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-surface p-5 shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:pointer-events-none"
+          className="fixed left-1/2 top-1/2 z-50 w-[min(calc(100%-1.5rem),23rem)] -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-slate-200 bg-white p-6 text-slate-900 shadow-[0_24px_60px_rgba(15,23,42,0.18)] outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:pointer-events-none"
         >
           <div className="flex items-center gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
+            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#5A67F5]/12 text-[#5A67F5]">
               <Gift size={20} aria-hidden="true" />
             </span>
-            <p className="font-mono text-[10px] uppercase tracking-widest text-accent">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#5A67F5]">
               Campanha de convites
             </p>
           </div>
 
-          <DialogPrimitive.Title className="mt-3 font-display text-lg font-bold leading-snug">
-            Convida 10 pessoas e ganha 100 diamantes
+          <DialogPrimitive.Title className="mt-3.5 text-lg font-bold leading-snug text-slate-900">
+            Convide 10 amigos e ganhe 100 diamantes
           </DialogPrimitive.Title>
 
-          <DialogPrimitive.Description className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-            Partilha o teu link e cada pessoa faz uma recarga. O progresso fica no teu perfil.
+          <DialogPrimitive.Description className="mt-1.5 text-sm leading-relaxed text-slate-600">
+            Partilhe o seu link e cada convidado faz uma recarga. O progresso fica guardado no seu
+            perfil.
           </DialogPrimitive.Description>
 
-          <div className="mt-4 flex flex-col gap-2">
+          <div className="mt-5 flex flex-col gap-2">
             <button
               type="button"
               onClick={() => {
                 setOpen(false);
                 onContinue();
               }}
-              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+              className="inline-flex h-11 items-center justify-center rounded-2xl bg-[#5A67F5] px-5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#4956E4]"
             >
               Continuar
             </button>
             <DialogPrimitive.Close asChild>
               <button
                 type="button"
-                className="inline-flex h-10 items-center justify-center rounded-md border border-border px-5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                className="inline-flex h-11 items-center justify-center rounded-2xl border border-slate-200 bg-white px-5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
               >
                 Agora não
               </button>

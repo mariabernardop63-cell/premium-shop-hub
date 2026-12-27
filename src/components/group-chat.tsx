@@ -378,30 +378,28 @@ export function GroupChat({
 
   const membersPanel = (
     <div className="flex h-full flex-col">
-      <div className="border-b border-white/5 px-5 py-5 text-center">
+      <div className="border-b border-slate-200/80 px-5 py-5 text-center">
         <ChatAvatar
-          src="/alphagamer-logo-light.png"
+          src="/alphagamer-logo.png"
           name="AlphaGamer"
           size={72}
           protect={false}
-          className="mx-auto rounded-2xl bg-white/10"
+          className="mx-auto rounded-2xl bg-[#5A67F5]/10"
         />
-        <p className="mt-3 font-display text-base font-semibold text-white">
-          AlphaGamer Comunidade
-        </p>
-        <p className="mt-1 text-xs text-[#8696a0]">
+        <p className="mt-3 text-base font-bold text-slate-900">AlphaGamer Comunidade</p>
+        <p className="mt-1 text-xs text-slate-500">
           {memberCount} membros · {onlineCount} online
         </p>
-        <p className="mx-auto mt-3 max-w-[24ch] text-xs leading-relaxed text-[#8696a0]">
+        <p className="mx-auto mt-3 max-w-[24ch] text-xs leading-relaxed text-slate-500">
           Canal oficial de novidades, promoções e estado das encomendas.
         </p>
       </div>
 
       <div className="flex items-center justify-between px-5 pb-2 pt-4">
-        <p className="font-mono text-[10px] uppercase tracking-widest text-[#8696a0]">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
           Membros online ({onlineCount})
         </p>
-        <span className="rounded-full bg-[#25D366]/15 px-2 py-0.5 text-[10px] font-semibold text-[#25D366]">
+        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
           {memberCount} no grupo
         </span>
       </div>
@@ -412,7 +410,7 @@ export function GroupChat({
           <MemberRow key={member.id} member={member} />
         ))}
         {visibleMembers.length === 0 && (
-          <p className="px-4 py-6 text-center text-xs text-[#8696a0]">
+          <p className="px-4 py-6 text-center text-xs text-slate-500">
             {user ? "Ninguém mais está online hoje." : "Ainda não há outros membros registados."}
           </p>
         )}
@@ -423,12 +421,12 @@ export function GroupChat({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="ag-overlay fixed inset-0 z-50 bg-black/75 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:pointer-events-none" />
+        <DialogPrimitive.Overlay className="ag-overlay fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:pointer-events-none" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
           className={cn(
-            "fixed inset-0 z-50 flex h-dvh flex-col overflow-hidden bg-[#0b141a] outline-none",
-            "sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-[min(760px,calc(100dvh-2rem))] sm:w-[min(calc(100%-2rem),62rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:border-white/10 sm:shadow-2xl",
+            "fixed inset-0 z-50 flex h-dvh flex-col overflow-hidden bg-white text-slate-900 outline-none",
+            "sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-[min(760px,calc(100dvh-2rem))] sm:w-[min(calc(100%-2rem),62rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:border sm:border-slate-200 sm:shadow-[0_24px_60px_rgba(15,23,42,0.18)]",
             "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:pointer-events-none",
           )}
         >
@@ -436,18 +434,18 @@ export function GroupChat({
             AlphaGamer Comunidade — chat em grupo
           </DialogPrimitive.Title>
 
-          <header className="flex shrink-0 items-center gap-3 border-b border-white/5 bg-[#202c33] px-3 py-2.5 sm:rounded-t-2xl">
+          <header className="flex shrink-0 items-center gap-3 border-b border-slate-100 bg-white px-3.5 py-3 sm:rounded-t-3xl">
             <button
               type="button"
               onClick={() => onOpenChange(false)}
-              className="-ml-1 grid size-9 shrink-0 place-items-center rounded-full text-[#aebac1] transition-colors hover:bg-white/10 sm:hidden"
+              className="-ml-1 grid size-9 shrink-0 place-items-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 sm:hidden"
               aria-label="Voltar"
             >
               <ArrowLeft size={20} />
             </button>
 
             <ChatAvatar
-              src="/alphagamer-logo-light.png"
+              src="/alphagamer-logo.png"
               name="AlphaGamer"
               size={40}
               protect={false}
@@ -455,9 +453,9 @@ export function GroupChat({
             />
 
             <div className="min-w-0 flex-1 leading-tight">
-              <p className="flex items-center gap-1.5 truncate font-display text-[15px] font-semibold text-white">
+              <p className="flex items-center gap-1.5 truncate text-[15px] font-bold text-slate-900">
                 AlphaGamer Comunidade
-                <span className="inline-grid size-4 place-items-center rounded-full bg-[#25D366] text-[#0b141a]">
+                <span className="inline-grid size-4 place-items-center rounded-full bg-[#25D366] text-white">
                   <svg
                     viewBox="0 0 24 24"
                     className="size-3"
@@ -468,7 +466,7 @@ export function GroupChat({
                   </svg>
                 </span>
               </p>
-              <p className="truncate text-[12px] text-[#8696a0]">
+              <p className="truncate text-[12px] text-slate-500">
                 {memberCount} membros · {onlineCount} online
               </p>
             </div>
@@ -477,7 +475,7 @@ export function GroupChat({
               type="button"
               onClick={() => setShowMembers(true)}
               aria-label="Ver membros online"
-              className="grid size-9 shrink-0 place-items-center rounded-full text-[#aebac1] transition-colors hover:bg-white/10 lg:hidden"
+              className="grid size-9 shrink-0 place-items-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 lg:hidden"
             >
               <Users size={19} />
             </button>
@@ -485,7 +483,7 @@ export function GroupChat({
               type="button"
               onClick={() => onOpenChange(false)}
               aria-label="Fechar chat"
-              className="hidden size-9 shrink-0 place-items-center rounded-full text-[#aebac1] transition-colors hover:bg-white/10 sm:grid"
+              className="hidden size-9 shrink-0 place-items-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 sm:grid"
             >
               <X size={18} />
             </button>
@@ -496,38 +494,37 @@ export function GroupChat({
               <div
                 ref={listRef}
                 aria-live="polite"
-                className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-3 py-4 sm:px-5"
+                className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain bg-[#F6F7FC] px-3 py-4 sm:px-5"
                 style={{
-                  backgroundColor: "#0b141a",
                   backgroundImage:
-                    "radial-gradient(circle at 1px 1px, rgba(255,255,255,0.04) 1px, transparent 0)",
+                    "radial-gradient(circle at 1px 1px, rgba(15,23,42,0.045) 1px, transparent 0)",
                   backgroundSize: "20px 20px",
                 }}
               >
-                <div className="flex min-h-full flex-col justify-end gap-0.5">
+                <div className="flex min-h-full flex-col justify-end gap-1">
                   <div className="flex justify-center pb-3 pt-1">
-                    <span className="rounded-md bg-[#18222d] px-2.5 py-1 text-[11px] font-medium text-[#8696a0] shadow-sm">
+                    <span className="rounded-full border border-slate-200/80 bg-white px-3 py-1 text-[11px] font-medium text-slate-500 shadow-xs">
                       Grupo oficial · mensagens em tempo real
                     </span>
                   </div>
 
                   {rows === null && !showSetup && (
-                    <p className="py-6 text-center text-sm text-[#8696a0]">A carregar…</p>
+                    <p className="py-6 text-center text-sm text-slate-500">A carregar…</p>
                   )}
 
                   {showSetup && (
-                    <div className="mx-auto mt-6 max-w-[38ch] rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3.5 text-center">
-                      <p className="text-sm font-medium text-white">
+                    <div className="mx-auto mt-6 max-w-[38ch] rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-center">
+                      <p className="text-sm font-bold text-slate-900">
                         Grupo indisponível de momento
                       </p>
-                      <p className="mt-1 text-xs leading-relaxed text-[#8696a0]">
+                      <p className="mt-1 text-xs leading-relaxed text-slate-600">
                         Não foi possível carregar as mensagens do grupo. Tenta novamente dentro de
                         instantes.
                       </p>
                       <button
                         type="button"
                         onClick={() => void load(true)}
-                        className="mt-2.5 rounded-full border border-amber-400/40 px-3 py-1.5 text-xs font-medium text-amber-400 transition-colors hover:bg-amber-400/15"
+                        className="mt-2.5 rounded-full border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-100"
                       >
                         Tentar novamente
                       </button>
@@ -536,8 +533,8 @@ export function GroupChat({
 
                   {visibleRows !== null && visibleRows.length === 0 && !showSetup && (
                     <div className="mx-auto mt-6 max-w-[30ch] text-center">
-                      <p className="text-sm text-[#8696a0]">
-                        Ainda não há mensagens. Diz olá à comunidade 👋
+                      <p className="text-sm text-slate-500">
+                        Ainda não há mensagens. Diz olá à comunidade!
                       </p>
                     </div>
                   )}
@@ -573,7 +570,7 @@ export function GroupChat({
                       <div key={row.id}>
                         {showDay && (
                           <div className="flex justify-center py-3">
-                            <span className="rounded-md bg-[#18222d] px-2.5 py-1 text-[11px] font-medium text-[#8696a0] shadow-sm">
+                            <span className="rounded-full border border-slate-200/80 bg-white px-3 py-1 text-[11px] font-medium text-slate-500 shadow-xs">
                               {day === DAY_TODAY
                                 ? `Hoje · ${new Date(row.created_at).toLocaleDateString("pt-PT", {
                                     day: "2-digit",
@@ -602,11 +599,11 @@ export function GroupChat({
                           <div className={cn("max-w-[78%] min-w-0", mine && "items-end")}>
                             {!mine && startsRun && (
                               <span
-                                className="mb-1 flex items-center gap-1.5 pl-1 text-[12px] font-semibold leading-none"
+                                className="mb-1 flex items-center gap-1.5 pl-1 text-[12px] font-bold leading-none"
                                 style={{ color: author.color }}
                               >
                                 {author.name}
-                                <span className="rounded-sm bg-white/10 px-1 py-px text-[9px] font-medium uppercase tracking-wide text-[#8696a0]">
+                                <span className="rounded-md bg-slate-200/70 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-600">
                                   {ROLE_LABEL[author.role]}
                                 </span>
                               </span>
@@ -614,10 +611,10 @@ export function GroupChat({
 
                             <div
                               className={cn(
-                                "relative max-w-full px-2.5 py-1.5 text-[13.5px] leading-[1.4] shadow-sm",
+                                "relative max-w-full px-3 py-2 text-[13.5px] leading-[1.45] shadow-xs",
                                 mine
-                                  ? "rounded-lg rounded-tr-sm bg-[#005c4b] text-white"
-                                  : "rounded-lg rounded-tl-sm bg-[#202c33] text-[#e9edef]",
+                                  ? "rounded-2xl rounded-tr-sm bg-[#5A67F5] text-white"
+                                  : "rounded-2xl rounded-tl-sm border border-slate-200/80 bg-white text-slate-800",
                               )}
                             >
                               <span className="whitespace-pre-wrap break-words">
@@ -625,14 +622,17 @@ export function GroupChat({
                                   <>
                                     <ShieldAlert
                                       size={13}
-                                      className="mr-1 inline align-[-2px] text-amber-400"
+                                      className="mr-1 inline align-[-2px] text-amber-500"
                                       aria-hidden="true"
                                     />
                                     Esta mensagem foi restringida pela nossa equipe.{" "}
                                     <Link
                                       to="/termos"
                                       onClick={() => onOpenChange(false)}
-                                      className="text-[#53bdeb] underline underline-offset-2"
+                                      className={cn(
+                                        "underline underline-offset-2",
+                                        mine ? "text-white" : "text-[#5A67F5]",
+                                      )}
                                     >
                                       Saiba mais em Termos e Condições da AlphaGamer
                                     </Link>
@@ -642,19 +642,24 @@ export function GroupChat({
                                   row.body
                                 )}
                               </span>
-                              <span className="ml-2 inline-flex translate-y-1 items-center gap-1 float-right text-[10px] leading-none text-white/55">
+                              <span
+                                className={cn(
+                                  "float-right ml-2 inline-flex translate-y-1 items-center gap-1 text-[10px] leading-none tabular-nums",
+                                  mine ? "text-white/75" : "text-slate-400",
+                                )}
+                              >
                                 {stampOf(row.created_at)}
                                 {mine && (
                                   <CheckCheck
                                     size={13}
-                                    className={pending ? "text-white/45" : "text-[#53bdeb]"}
+                                    className={pending ? "text-white/50" : "text-white/90"}
                                   />
                                 )}
                               </span>
                             </div>
 
                             {pending && (
-                              <span className="mt-1 flex items-center justify-end gap-1.5 pr-1 text-[10px] leading-none text-[#8696a0]">
+                              <span className="mt-1 flex items-center justify-end gap-1.5 pr-1 text-[10px] leading-none text-slate-500">
                                 <Loader2 size={11} className="animate-spin" />a enviar…
                               </span>
                             )}
@@ -665,7 +670,9 @@ export function GroupChat({
                   })}
 
                   {notice && (
-                    <p className="pt-2 text-center text-[11px] text-amber-400">{notice}</p>
+                    <p className="pt-2 text-center text-[11px] font-medium text-amber-700">
+                      {notice}
+                    </p>
                   )}
                 </div>
               </div>
@@ -676,29 +683,29 @@ export function GroupChat({
                     event.preventDefault();
                     void send(draft);
                   }}
-                  className="flex shrink-0 items-end gap-2 border-t border-white/5 bg-[#202c33] px-3 py-2.5 sm:px-4"
+                  className="flex shrink-0 items-end gap-2 border-t border-slate-100 bg-white px-3 py-2.5 sm:px-4"
                   style={{ paddingBottom: "max(0.625rem, env(safe-area-inset-bottom))" }}
                 >
-                  <div className="flex min-h-11 flex-1 items-center gap-1 rounded-full bg-[#2a3942] pl-4 pr-2">
+                  <div className="flex min-h-11 flex-1 items-center gap-1 rounded-full border border-slate-200 bg-[#F6F7FC] pl-4 pr-2 focus-within:border-[#5A67F5] focus-within:bg-white">
                     <input
                       ref={inputRef}
                       value={draft}
                       onChange={(event) => setDraft(event.target.value)}
                       aria-label="Mensagem para o grupo"
                       placeholder="Mensagem para o grupo"
-                      className="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-[#e9edef] outline-none placeholder:text-[#8696a0]"
+                      className="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-slate-900 outline-none placeholder:text-slate-400"
                     />
                     <button
                       type="button"
                       aria-label="Anexar"
-                      className="grid size-8 shrink-0 place-items-center rounded-full text-[#8696a0] transition-colors hover:text-[#e9edef]"
+                      className="grid size-8 shrink-0 place-items-center rounded-full text-slate-400 transition-colors hover:text-slate-700"
                     >
                       <Paperclip size={17} />
                     </button>
                     <button
                       type="button"
                       aria-label="Emojis"
-                      className="hidden size-8 shrink-0 place-items-center rounded-full text-[#8696a0] transition-colors hover:text-[#e9edef] sm:grid"
+                      className="hidden size-8 shrink-0 place-items-center rounded-full text-slate-400 transition-colors hover:text-slate-700 sm:grid"
                     >
                       <Smile size={18} />
                     </button>
@@ -707,38 +714,38 @@ export function GroupChat({
                     type="submit"
                     disabled={!draft.trim() || busy}
                     aria-label="Enviar mensagem"
-                    className="grid size-11 shrink-0 place-items-center rounded-full bg-[#25D366] text-[#0b141a] transition-transform hover:scale-105 disabled:pointer-events-none disabled:opacity-45"
+                    className="grid size-11 shrink-0 place-items-center rounded-full bg-[#5A67F5] text-white transition-colors hover:bg-[#4956E4] disabled:pointer-events-none disabled:opacity-45"
                   >
                     <Send size={18} />
                   </button>
                 </form>
               ) : (
-                <div className="flex shrink-0 items-center gap-3 border-t border-white/5 bg-[#202c33] px-4 py-3.5 sm:px-5">
-                  <Lock size={15} className="shrink-0 text-[#8696a0]" aria-hidden="true" />
-                  <p className="flex-1 text-xs leading-relaxed text-[#8696a0]">
+                <div className="flex shrink-0 items-center gap-3 border-t border-slate-100 bg-white px-4 py-3.5 sm:px-5">
+                  <Lock size={15} className="shrink-0 text-slate-400" aria-hidden="true" />
+                  <p className="flex-1 text-xs leading-relaxed text-slate-500">
                     Inicia sessão para enviarem mensagens ao grupo.
                   </p>
                 </div>
               )}
             </div>
 
-            <aside className="hidden w-80 shrink-0 border-l border-white/5 bg-[#111b21] lg:block">
+            <aside className="hidden w-80 shrink-0 border-l border-slate-200/80 bg-[#F8F9FD] lg:block">
               {membersPanel}
             </aside>
           </div>
 
           {showMembers && (
-            <div className="absolute inset-0 z-20 bg-[#111b21] lg:hidden">
+            <div className="absolute inset-0 z-20 bg-[#F8F9FD] lg:hidden">
               <div className="flex h-full flex-col">
-                <div className="flex shrink-0 items-center justify-between border-b border-white/5 px-3 py-2.5">
-                  <span className="flex items-center gap-2 text-sm font-semibold text-white">
-                    <Users size={17} className="text-[#25D366]" /> Membros online
+                <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
+                  <span className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                    <Users size={17} className="text-[#5A67F5]" /> Membros online
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowMembers(false)}
                     aria-label="Fechar membros"
-                    className="grid size-9 place-items-center rounded-full text-[#aebac1] transition-colors hover:bg-white/10"
+                    className="grid size-9 place-items-center rounded-full text-slate-500 transition-colors hover:bg-slate-100"
                   >
                     <X size={18} />
                   </button>
@@ -756,28 +763,28 @@ export function GroupChat({
 
 function MemberRow({ member, isYou }: { member: Member; isYou?: boolean }) {
   return (
-    <div className="flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-white/5">
+    <div className="flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-white">
       <span className="relative">
         <ChatAvatar src={member.avatar} name={member.name} size={40} />
         <span
           className={cn(
-            "absolute bottom-0 right-0 size-3 rounded-full border-2 border-[#111b21]",
-            member.online ? "bg-[#25D366]" : "bg-[#667781]",
+            "absolute bottom-0 right-0 size-3 rounded-full border-2 border-[#F8F9FD]",
+            member.online ? "bg-[#25D366]" : "bg-slate-400",
           )}
         />
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
-          <span className="truncate text-sm font-medium text-[#e9edef]">
+          <span className="truncate text-sm font-semibold text-slate-900">
             {isYou ? `${member.name} (tu)` : member.name}
           </span>
           {member.role === "admin" && (
-            <span className="rounded-sm bg-[#f6b73c]/15 px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide text-[#f6b73c]">
+            <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-800">
               Admin
             </span>
           )}
         </span>
-        <span className="mt-0.5 flex items-center gap-1 text-[11px] text-[#8696a0]">
+        <span className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500">
           {member.online ? (
             <>
               <span className="size-1.5 rounded-full bg-[#25D366]" /> online
@@ -789,7 +796,7 @@ function MemberRow({ member, isYou }: { member: Member; isYou?: boolean }) {
           )}
         </span>
       </span>
-      <Info size={15} className="shrink-0 text-[#667781]" aria-hidden="true" />
+      <Info size={15} className="shrink-0 text-slate-400" aria-hidden="true" />
     </div>
   );
 }

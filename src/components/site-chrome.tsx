@@ -22,6 +22,7 @@ import { GroupChat } from "@/components/group-chat";
 import { ProfileModal } from "@/components/profile-modal";
 import { RouteSkeleton } from "@/components/route-skeleton";
 import { SupportChat } from "@/components/support-chat";
+import { WhatsappRequiredModal } from "@/components/whatsapp-required-modal";
 import { GamesIcon, HomeMinimalIcon, StoreIcon, UserAccountIcon } from "@/components/welcome-icons";
 import { usePageTransition } from "@/hooks/use-page-transition";
 import { avatarColorFor } from "@/lib/avatar";
@@ -836,6 +837,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
           }}
         />
         <ProfileModal open={profileOpen} onOpenChange={setProfileOpen} />
+        <WhatsappRequiredModal />
       </div>
     </ChromeContext.Provider>
   );

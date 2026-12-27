@@ -3,6 +3,7 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { handleFirstReachWebhook } from "./lib/firstreach.server";
+import { handleGoogleOAuthCallback, handleGoogleOAuthStart } from "./lib/google-oauth.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -51,6 +52,12 @@ export default {
       const url = new URL(request.url);
       if (url.pathname === "/webhooks/firstreach" || url.pathname === "/api/webhooks/firstreach") {
         return await handleFirstReachWebhook(request);
+      }
+      if (url.pathname === "/api/auth/google/start") {
+        return await handleGoogleOAuthStart(request);
+      }
+      if (url.pathname === "/api/auth/google/callback") {
+        return await handleGoogleOAuthCallback(request);
       }
 
       const handler = await getServerEntry();

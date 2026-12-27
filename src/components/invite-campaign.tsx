@@ -174,37 +174,37 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
   return (
     <section
       aria-label="Programa de indicações"
-      className="space-y-3 rounded-xl border border-border bg-background p-4"
+      className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4 text-slate-900 shadow-[0_6px_22px_rgba(24,35,89,0.04)]"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest text-accent">
-            <Gift size={12} aria-hidden="true" /> Programa de indicações
+          <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#5A67F5]">
+            <Gift size={13} aria-hidden="true" /> Programa de indicações
           </p>
-          <h3 className="mt-1 font-display text-sm font-bold leading-snug">
+          <h3 className="mt-1 text-sm font-bold leading-snug text-slate-900">
             Convide {TARGET} amigos e receba {REWARD}
           </h3>
         </div>
         {pendingClaim ? (
-          <span className="shrink-0 rounded-full bg-amber-400/12 px-2.5 py-1 font-mono text-[10px] uppercase text-amber-600">
-            em validação
+          <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-700">
+            Em validação
           </span>
         ) : complete ? (
-          <span className="shrink-0 rounded-full bg-[#0f9d58]/12 px-2.5 py-1 font-mono text-[10px] uppercase text-[#0f9d58]">
-            objetivo concluído
+          <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
+            Objetivo concluído
           </span>
         ) : null}
       </div>
 
       <div>
-        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
           <span>{loading ? "A carregar…" : `${qualified} de ${TARGET} recargas validadas`}</span>
-          <span>
+          <span className="tabular-nums">
             {invited} {invited === 1 ? "amigo registado" : "amigos registados"}
           </span>
         </div>
         <div
-          className="mt-1.5 h-2 overflow-hidden rounded-full bg-primary/15"
+          className="mt-1.5 h-2 overflow-hidden rounded-full bg-[#5A67F5]/12"
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={TARGET}
@@ -212,7 +212,7 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
           aria-label="Progresso do programa de indicações"
         >
           <div
-            className="h-full rounded-full bg-primary transition-all"
+            className="h-full rounded-full bg-[#5A67F5] transition-all"
             style={{ width: `${progress}%` }}
           />
         </div>
@@ -226,37 +226,37 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
           aria-label="Link exclusivo de indicação"
           onFocus={(event) => event.target.select()}
           placeholder={loading ? "A gerar o seu link…" : "—"}
-          className="h-9 min-w-0 flex-1 rounded-md border border-border bg-surface px-2.5 font-mono text-xs text-muted-foreground outline-none"
+          className="h-9 min-w-0 flex-1 rounded-xl border border-slate-200 bg-[#F6F7FC] px-2.5 font-mono text-xs text-slate-600 outline-none"
         />
         <button
           type="button"
           onClick={() => void copy()}
           disabled={!link}
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[#5A67F5] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#4956E4] disabled:opacity-60"
         >
           {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
           {copied ? "Copiado" : "Copiar link"}
         </button>
       </div>
 
-      <ol className="space-y-1.5 rounded-lg border border-border bg-surface p-3 text-xs leading-relaxed text-muted-foreground">
+      <ol className="space-y-1.5 rounded-xl border border-slate-100 bg-[#F6F7FC] p-3 text-xs leading-relaxed text-slate-600">
         <li>
-          <span className="font-semibold text-foreground">1.</span> Partilhe o seu link exclusivo
-          com {TARGET} amigos.
+          <span className="font-semibold text-slate-900">1.</span> Partilhe o seu link exclusivo com{" "}
+          {TARGET} amigos.
         </li>
         <li>
-          <span className="font-semibold text-foreground">2.</span> Cada amigo cria uma conta na
+          <span className="font-semibold text-slate-900">2.</span> Cada amigo cria uma conta na
           AlphaGamer através do link partilhado.
         </li>
         <li>
-          <span className="font-semibold text-foreground">3.</span> Assim que os {TARGET} convidados
+          <span className="font-semibold text-slate-900">3.</span> Assim que os {TARGET} convidados
           concluírem uma recarga aprovada pela nossa equipa, poderá resgatar {REWARD}.
         </li>
       </ol>
 
       {pendingClaim && (
-        <div className="flex items-start gap-2 rounded-lg border border-amber-400/40 bg-amber-400/10 p-3 text-xs leading-relaxed text-amber-600">
-          <Clock size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-800">
+          <Clock size={14} className="mt-0.5 shrink-0 text-amber-600" aria-hidden="true" />
           <span>
             <strong>Pedido em análise.</strong> A nossa equipa recebeu o seu pedido
             {pendingClaim.game_id ? ` (ID ${pendingClaim.game_id})` : ""} e irá efetuar a entrega em
@@ -266,8 +266,8 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
       )}
 
       {paidClaim && (
-        <div className="flex items-start gap-2 rounded-lg border border-[#0f9d58]/30 bg-[#0f9d58]/10 p-3 text-xs leading-relaxed text-[#0f9d58]">
-          <Sparkles size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+        <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-800">
+          <Sparkles size={14} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden="true" />
           <span>
             <strong>Recompensa entregue.</strong> O ciclo foi reiniciado: convide mais {TARGET}{" "}
             amigos e receba novamente {REWARD}.
@@ -276,8 +276,8 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
       )}
 
       {refusedClaim && !pendingClaim && (
-        <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs leading-relaxed text-destructive">
-          <Clock size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+        <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs leading-relaxed text-rose-700">
+          <Clock size={14} className="mt-0.5 shrink-0 text-rose-600" aria-hidden="true" />
           <span>
             <strong>Pedido recusado.</strong> Não foi possível validar este resgate. Em caso de
             dúvida, contacte o nosso suporte através do chat.
@@ -286,8 +286,8 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
       )}
 
       {complete && !claimForm && (
-        <div className="flex flex-col items-start gap-3 rounded-lg border border-[#0f9d58]/40 bg-[#0f9d58]/12 p-3.5">
-          <p className="flex items-center gap-2 text-xs font-semibold leading-relaxed text-[#0f9d58]">
+        <div className="flex flex-col items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5">
+          <p className="flex items-center gap-2 text-xs font-semibold leading-relaxed text-emerald-700">
             <CheckCircle2 size={15} className="shrink-0" aria-hidden="true" />
             Objetivo concluído — {qualified} de {TARGET} recargas validadas.
           </p>
@@ -297,7 +297,7 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
               setClaimForm(true);
               setClaimError(null);
             }}
-            className="inline-flex items-center gap-1.5 rounded-md bg-[#0f9d58] px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
           >
             <Send size={13} aria-hidden="true" /> Resgatar recompensa
           </button>
@@ -310,11 +310,14 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
             event.preventDefault();
             void submitClaim();
           }}
-          className="space-y-2.5 rounded-lg border border-primary/40 bg-primary/6 p-3.5"
+          className="space-y-2.5 rounded-xl border border-[#5A67F5]/25 bg-[#5A67F5]/5 p-3.5"
         >
-          <p className="text-xs font-semibold">Dados para entrega da recompensa</p>
+          <p className="text-xs font-bold text-slate-900">Dados para entrega da recompensa</p>
           <div>
-            <label htmlFor="claim-game-id" className="mb-1 block text-[11px] text-muted-foreground">
+            <label
+              htmlFor="claim-game-id"
+              className="mb-1 block text-[11px] font-medium text-slate-600"
+            >
               ID da conta (Free Fire)
             </label>
             <input
@@ -323,13 +326,13 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
               onChange={(event) => setGameId(event.target.value)}
               inputMode="numeric"
               placeholder="Ex.: 1234567890"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm outline-none focus:border-primary"
+              className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-sm text-slate-900 outline-none focus:border-[#5A67F5]"
             />
           </div>
           <div>
             <label
               htmlFor="claim-whatsapp"
-              className="mb-1 block text-[11px] text-muted-foreground"
+              className="mb-1 block text-[11px] font-medium text-slate-600"
             >
               Contacto WhatsApp
             </label>
@@ -339,15 +342,15 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
               value={whatsapp}
               onChange={(event) => setWhatsapp(event.target.value)}
               placeholder="Ex.: 84 123 4567"
-              className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm outline-none focus:border-primary"
+              className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-sm text-slate-900 outline-none focus:border-[#5A67F5]"
             />
           </div>
-          {claimError && <p className="text-[11px] text-destructive">{claimError}</p>}
+          {claimError && <p className="text-[11px] font-medium text-rose-600">{claimError}</p>}
           <div className="flex gap-2">
             <button
               type="submit"
               disabled={sending}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#5A67F5] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#4956E4] disabled:opacity-60"
             >
               {sending ? (
                 <Loader2 size={13} className="animate-spin" aria-hidden="true" />
@@ -360,7 +363,7 @@ export function InviteCampaignCard({ open }: { open: boolean }) {
               type="button"
               onClick={() => setClaimForm(false)}
               disabled={sending}
-              className="rounded-md border border-border px-3.5 py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-60"
+              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 transition-colors hover:text-slate-900 disabled:opacity-60"
             >
               Cancelar
             </button>

@@ -35,32 +35,32 @@ export function OptionModal({
         type="button"
         aria-label="Fechar"
         onClick={onClose}
-        className="absolute inset-0 bg-black/70 backdrop-blur-[2px]"
+        className="absolute inset-0 bg-slate-900/45 backdrop-blur-[2px]"
       />
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative z-10 max-h-[78vh] w-full overflow-y-auto rounded-t-2xl border border-border bg-surface p-4 shadow-2xl sm:max-w-md sm:rounded-2xl sm:p-5"
+        className="relative z-10 max-h-[78vh] w-full overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 text-slate-900 shadow-[0_24px_60px_rgba(15,23,42,0.18)] sm:max-w-md sm:rounded-3xl sm:p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-widest text-accent">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#5A67F5]">
               Filtrar por
             </p>
-            <h2 className="mt-1 font-display text-lg font-semibold">{title}</h2>
+            <h2 className="mt-0.5 text-lg font-bold text-slate-900">{title}</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Fechar"
-            className="grid size-8 shrink-0 place-items-center rounded-md border border-border text-muted-foreground transition-colors hover:text-foreground"
+            className="grid size-9 shrink-0 place-items-center rounded-xl border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900"
           >
-            <X size={15} />
+            <X size={16} />
           </button>
         </div>
 
-        <ul className="mt-4 space-y-1.5">
+        <ul className="mt-4 space-y-2">
           {options.map((option) => {
             const active = option.value === value;
             return (
@@ -72,22 +72,22 @@ export function OptionModal({
                     onClose();
                   }}
                   aria-pressed={active}
-                  className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3.5 py-3 text-left text-sm transition-colors ${
+                  className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left text-sm transition-colors ${
                     active
-                      ? "border-primary/60 bg-primary/10 font-semibold text-foreground"
-                      : "border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                      ? "border-[#5A67F5] bg-[#5A67F5]/8 font-semibold text-slate-900"
+                      : "border-slate-200 bg-[#F6F7FC] text-slate-700 hover:border-[#5A67F5]/40 hover:bg-white hover:text-slate-900"
                   }`}
                 >
                   <span className="min-w-0">
                     {option.label}
                     {option.hint && (
-                      <span className="mt-0.5 block font-mono text-[11px] font-normal text-muted-foreground">
+                      <span className="mt-0.5 block text-xs font-normal text-slate-500">
                         {option.hint}
                       </span>
                     )}
                   </span>
                   {active && (
-                    <Check size={16} className="shrink-0 text-primary" aria-hidden="true" />
+                    <Check size={16} className="shrink-0 text-[#5A67F5]" aria-hidden="true" />
                   )}
                 </button>
               </li>

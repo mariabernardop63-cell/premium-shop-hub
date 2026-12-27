@@ -13,11 +13,11 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
-import { useChrome } from "@/components/chrome-context";
+import { WhatsAppIcon } from "@/components/brand-icons";
 import { InviteCampaignCard } from "@/components/invite-campaign";
-import { SellAccountModal } from "@/components/sell-account";
 import { CartDialog, WelcomeHeaderShell } from "@/components/welcome-shell";
 import { useCart } from "@/lib/cart";
+import { sellOnWhatsAppUrl } from "@/lib/checkout";
 import { PHONE_DIGITS, isPhoneComplete, normalizePhone } from "@/lib/phone";
 import { SITE_URL } from "@/lib/seo";
 
@@ -53,12 +53,10 @@ function initialsFor(name: string) {
 
 function MinhaContaPage() {
   const { user, profile, orders, totalSpent, updateProfile, uploadAvatar, signOut } = useAuth();
-  const { requireAuth } = useChrome();
   const { cart, cartCount, cartTotal, updateCartQty, removeFromCart, clearCart } = useCart();
 
   const [cartOpen, setCartOpen] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [sellOpen, setSellOpen] = useState(false);
   const [fullNameInput, setFullNameInput] = useState("");
   const [phoneInput, setPhoneInput] = useState("");
   const [notice, setNotice] = useState("");
@@ -266,13 +264,15 @@ function MinhaContaPage() {
                         <Pencil size={14} aria-hidden="true" />
                         <span>Editar perfil</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => requireAuth(() => setSellOpen(true))}
-                        className="inline-flex min-h-[40px] items-center rounded-full bg-[#25D366] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90"
+                      <a
+                        href={sellOnWhatsAppUrl(displayName)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#25D366] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#1FB858]"
                       >
-                        Vender conta FF
-                      </button>
+                        <WhatsAppIcon size={14} />
+                        <span>Vender conta</span>
+                      </a>
                     </div>
                   </div>
 
@@ -450,8 +450,6 @@ function MinhaContaPage() {
           )}
         </div>
       </div>
-
-      {sellOpen && <SellAccountModal onClose={() => setSellOpen(false)} />}
 
       <CartDialog
         open={cartOpen}
