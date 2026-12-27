@@ -1,227 +1,277 @@
+import crypto from "node:crypto";
 import { createServerFn } from "@tanstack/react-start";
 import {
-  CODE_SALT,
-  PASSWORD_SALT,
-  PBKDF2_ITERATIONS,
-  adminEnvStatus,
-  expectedCodeDigest,
-  expectedEmailDigest,
-  expectedPasswordDigest,
+  authenticateAdminPair,
+  claimFirstGeneralAdmin,
+  getAdminBootstrapStatus,
+  listAllAdminOperators,
   notesKeyHex,
-  type AdminEnvStatus,
+  removeStoredOperator,
+  safeEqualStrings,
+  saveStoredOperator,
 } from "@/lib/admin-credentials";
-import { pbkdf2Hex, sha256 } from "@/lib/sha256";
+import type {
+  AdminEnvStatus,
+  AdminOperatorView,
+  AdminRole,
+  AdminSessionUser,
+} from "@/lib/admin-roles";
 
-export type { AdminEnvStatus };
+export type { AdminEnvStatus, AdminOperatorView, AdminRole, AdminSessionUser };
 
 /**
- * Autenticação do painel de administração — duas etapas obrigatórias,
- * verificadas NO SERVIDOR (server functions). O bundle do cliente não contém
- * nenhum resumo, sal, iteração nem texto em claro: só recebe "ok" ou um erro.
+ * Autenticação do painel de administração — 2 chaves verificadas NO SERVIDOR:
+ *   1. Número de telefone
+ *   2. Chave / código de autenticação
  *
- *   1. email + palavra passe → devolve um desafio de curta duração;
- *   2. código de dois factores → devolve o token de sessão (4 h) e a chave
- *      do cofre de notas, assinadas/derivadas aqui do lado do servidor.
+ * Suporta múltiplos utilizadores (3+) com perfis distintos:
+ *   - "geral": controlo total (Admin Geral)
+ *   - "ajustes": apenas ajustes operacionais (Operador · Ajustes)
  */
 
 export type GateResult = { ok: boolean; error?: string | undefined };
-export type LoginResult = GateResult & { challenge?: string | undefined };
 export type SessionResult = GateResult & {
   token?: string | undefined;
   keyHex?: string | undefined;
+  admin?: AdminSessionUser | undefined;
+};
+export type TeamListResult = GateResult & {
+  operators?: AdminOperatorView[] | undefined;
 };
 
 const SESSION_TTL_MS = 4 * 60 * 60 * 1000; // 4 horas
-const CHALLENGE_TTL_MS = 5 * 60 * 1000; // 5 minutos
 const MAX_ATTEMPTS = 5;
 const LOCK_MS = 60_000;
 
 let failedAttempts = 0;
 let lockedUntil = 0;
 
-type Purpose = "challenge" | "session";
+const runtimeSessionSecret = crypto.randomBytes(32).toString("hex");
 
 const env = (name: string): string => {
   const value = process.env[name];
   return typeof value === "string" && value.trim() ? value.trim() : "";
 };
 
-/** Segredo de assinatura: SESSION_SECRET (Replit Secrets) ou material só do servidor. */
-const signingSecret = async (): Promise<string> =>
-  env("SESSION_SECRET") || (await expectedPasswordDigest());
+const signingSecret = (): string =>
+  env("SESSION_SECRET") || env("ADMIN_1_KEY") || env("SUPABASE_SECRET_KEY") || runtimeSessionSecret;
 
-const encoder = new TextEncoder();
+const signPayload = (encodedPayload: string): string =>
+  crypto
+    .createHmac("sha256", signingSecret())
+    .update(`ag-admin-v3:${encodedPayload}`)
+    .digest("hex");
 
-const toHex = (buffer: ArrayBuffer): string =>
-  Array.from(new Uint8Array(buffer))
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
+type SessionPayload = AdminSessionUser & { exp: number };
 
-/** Comparação em tempo constante. */
-const same = (a: string, b: string): boolean => {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
+const issueSessionToken = (admin: AdminSessionUser): string => {
+  const payload: SessionPayload = {
+    ...admin,
+    exp: Date.now() + SESSION_TTL_MS,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  return `v3.${encoded}.${signPayload(encoded)}`;
 };
 
-const hmacHex = async (message: string): Promise<string> => {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) throw new Error("WebCrypto indisponível no servidor.");
-  const key = await subtle.importKey(
-    "raw",
-    encoder.encode(await signingSecret()),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signature = await subtle.sign("HMAC", key, encoder.encode(message));
-  return toHex(signature);
-};
-
-const issue = async (purpose: Purpose, ttl: number): Promise<string> => {
-  const exp = String(Date.now() + ttl);
-  return `${purpose}.${exp}.${await hmacHex(`${purpose}:${exp}`)}`;
-};
-
-const check = async (purpose: Purpose, token: unknown): Promise<boolean> => {
-  if (typeof token !== "string") return false;
-  const [givenPurpose, expPart, signature] = token.split(".");
-  if (givenPurpose !== purpose || !expPart || !signature) return false;
-  const exp = Number(expPart);
-  if (!Number.isFinite(exp) || exp < Date.now()) return false;
-  return same(signature, await hmacHex(`${purpose}:${expPart}`));
+const verifySessionToken = (token: unknown): SessionPayload | null => {
+  if (typeof token !== "string") return null;
+  const [version, encoded, signature] = token.split(".");
+  if (version !== "v3" || !encoded || !signature) return null;
+  const expected = signPayload(encoded);
+  if (!safeEqualStrings(signature, expected)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as SessionPayload;
+    if (!parsed || typeof parsed.exp !== "number" || parsed.exp < Date.now()) return null;
+    if (parsed.role !== "geral" && parsed.role !== "ajustes") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
 };
 
 const lockRemaining = (): number => Math.max(0, lockedUntil - Date.now());
 
-const lockedError = (): LoginResult => {
+const lockedError = (): SessionResult => {
   const seconds = Math.ceil(lockRemaining() / 1000);
-  return { ok: false, error: `Bloqueado. Tenta de novo em ${seconds}s.` };
+  return { ok: false, error: `Acesso bloqueado temporariamente. Tenta em ${seconds}s.` };
 };
 
-const registerFailure = (): LoginResult => {
+const registerFailure = (): SessionResult => {
   failedAttempts += 1;
   if (failedAttempts >= MAX_ATTEMPTS) {
     lockedUntil = Date.now() + LOCK_MS;
     failedAttempts = 0;
-    return { ok: false, error: "Demasiadas tentativas. Aguarda um minuto." };
+    return { ok: false, error: "Demasiadas tentativas. Aguarda 60 segundos." };
   }
-  return { ok: false, error: "Credenciais incorrectas." };
+  return { ok: false, error: "Número de telefone ou chave de autenticação incorrectos." };
 };
 
-// Avisa UMA vez por instância se o servidor não tem as variáveis — é a causa
-// número um de "funcionava e agora diz credenciais incorrectas".
-let warnedMissingEnv = false;
-const warnMissingEnv = (status: AdminEnvStatus): void => {
-  if (warnedMissingEnv) return;
-  if (!status.emailSet || !status.passwordSet || !status.codeSet) {
-    warnedMissingEnv = true;
-    console.error(
-      '[admin] variáveis ADMIN_EMAIL/ADMIN_PASSWORD/ADMIN_2FA_CODE ausentes no servidor — a usar as credenciais por omissão do código (que não conheces). Verifica na Vercel se existem nos ambientes Production E Preview, sem marcação "sensitive", e faz redeploy.',
-      status,
-    );
-  }
-};
+/** Estado de configuração e contagem de chaves/acessos (apenas booleanos/contagens). */
+export const adminBootstrapStatus = createServerFn({ method: "GET" }).handler(
+  async (): Promise<AdminEnvStatus> => getAdminBootstrapStatus(),
+);
 
-/** Etapa 1 — email + palavra passe. Em caso de sucesso devolve um desafio. */
-export const adminLogin = createServerFn({ method: "POST" })
-  .validator((input: { email?: string; password?: string }) => input)
-  .handler(async ({ data }): Promise<LoginResult> => {
+/** Configuração inicial do Admin Geral quando ainda não há acessos no servidor. */
+export const adminClaimFirstAdmin = createServerFn({ method: "POST" })
+  .validator((input: { name?: string; phone?: string; code?: string }) => input)
+  .handler(async ({ data }): Promise<SessionResult> => {
     try {
-      if (lockRemaining() > 0) return lockedError();
-
-      const email = (data?.email ?? "").trim().toLowerCase();
-      const password = (data?.password ?? "").trim();
-      if (!email || !password) return { ok: false, error: "Preenche os dois campos." };
-
-      const status = adminEnvStatus();
-      warnMissingEnv(status);
-
-      const [wantedEmail, wantedPassword] = await Promise.all([
-        expectedEmailDigest(),
-        expectedPasswordDigest(),
-      ]);
-      const [gotEmail, gotPassword] = await Promise.all([
-        sha256(email),
-        pbkdf2Hex(password, PASSWORD_SALT, PBKDF2_ITERATIONS),
-      ]);
-
-      const emailOk = same(gotEmail, wantedEmail);
-      const passwordOk = same(gotPassword, wantedPassword);
-      if (!emailOk || !passwordOk) {
-        // Detalhe real só na consola do servidor (nunca no ecrã).
-        console.warn("[admin] etapa 1 rejeitada", {
-          variaveis: status,
-          emailCorresponde: emailOk,
-          passwordCorresponde: passwordOk,
-        });
-        return registerFailure();
+      const result = await claimFirstGeneralAdmin({
+        name: data?.name ?? "",
+        phone: data?.phone ?? "",
+        key: data?.code ?? "",
+      });
+      if (!result.ok || !result.admin) {
+        return { ok: false, error: result.error ?? "Não foi possível guardar o Admin Geral." };
       }
-
-      console.info("[admin] etapa 1 aceite");
-      failedAttempts = 0;
-      lockedUntil = 0;
-      return { ok: true, challenge: await issue("challenge", CHALLENGE_TTL_MS) };
+      const adminUser: AdminSessionUser = {
+        id: result.admin.id,
+        name: result.admin.name,
+        phoneMasked: result.admin.phoneMasked,
+        role: result.admin.role,
+        source: result.admin.source,
+      };
+      return {
+        ok: true,
+        admin: adminUser,
+        token: issueSessionToken(adminUser),
+        keyHex: notesKeyHex(),
+      };
     } catch {
-      return { ok: false, error: "Não foi possível verificar agora. Tenta de novo." };
+      return { ok: false, error: "Não foi possível concluir a configuração inicial." };
     }
   });
 
-/** Etapa 2 — código de dois factores. Só funciona com um desafio válido. */
-export const adminVerifyCode = createServerFn({ method: "POST" })
-  .validator((input: { challenge?: string; code?: string }) => input)
+/** Autenticação em duas chaves: número de telefone + chave de autenticação. */
+export const adminAuthenticate = createServerFn({ method: "POST" })
+  .validator((input: { phone?: string; code?: string }) => input)
   .handler(async ({ data }): Promise<SessionResult> => {
     try {
       if (lockRemaining() > 0) return lockedError();
-      if (!(await check("challenge", data?.challenge))) {
-        return { ok: false, error: "A sessão expirou. Começa de novo pela etapa do email." };
+
+      const phone = (data?.phone ?? "").trim();
+      const code = (data?.code ?? "").trim();
+      if (!phone || !code) {
+        return { ok: false, error: "Introduz o número de telefone e a chave de autenticação." };
       }
 
-      const typed = (data?.code ?? "").replace(/\D/g, "");
-      if (typed.length < 4) return { ok: false, error: "Introduz o código de segurança." };
-
-      const wanted = await expectedCodeDigest();
-      if (!same(sha256(CODE_SALT + typed), wanted)) {
-        console.warn("[admin] etapa 2 rejeitada", {
-          variaveis: adminEnvStatus(),
-          codeCorresponde: false,
-        });
+      const matched = await authenticateAdminPair(phone, code);
+      if (!matched) {
         return registerFailure();
       }
 
-      console.info("[admin] etapa 2 aceite");
       failedAttempts = 0;
       lockedUntil = 0;
+
+      const adminUser: AdminSessionUser = {
+        id: matched.id,
+        name: matched.name,
+        phoneMasked: matched.phoneMasked,
+        role: matched.role,
+        source: matched.source,
+      };
+
       return {
         ok: true,
-        token: await issue("session", SESSION_TTL_MS),
-        keyHex: await notesKeyHex(),
+        admin: adminUser,
+        token: issueSessionToken(adminUser),
+        keyHex: matched.role === "geral" ? notesKeyHex() : undefined,
       };
     } catch {
-      return { ok: false, error: "Não foi possível validar o código. Tenta de novo." };
+      return { ok: false, error: "Não foi possível validar as credenciais agora. Tenta de novo." };
     }
   });
 
-/** Volta a abrir o painel depois de um refresh, dentro do tempo da sessão. */
+/** Valida token guardado no refresh e devolve perfil + chave de notas (se Admin Geral). */
 export const adminValidateSession = createServerFn({ method: "POST" })
   .validator((input: { token?: string }) => input)
   .handler(async ({ data }): Promise<SessionResult> => {
     try {
-      if (!(await check("session", data?.token))) {
-        return { ok: false, error: "Sessão terminada. Entra outra vez." };
+      const payload = verifySessionToken(data?.token);
+      if (!payload) {
+        return { ok: false, error: "Sessão expirada. Inicia sessão novamente." };
       }
-      return { ok: true, keyHex: await notesKeyHex() };
+      const adminUser: AdminSessionUser = {
+        id: payload.id,
+        name: payload.name,
+        phoneMasked: payload.phoneMasked,
+        role: payload.role,
+        source: payload.source,
+      };
+      return {
+        ok: true,
+        admin: adminUser,
+        keyHex: payload.role === "geral" ? notesKeyHex() : undefined,
+      };
     } catch {
       return { ok: false, error: "Não foi possível validar a sessão." };
     }
   });
 
-/**
- * Diagnóstico público (só booleanos) — o ecrã de login mostra quais
- * variáveis ADMIN_* chegam ao servidor, para não haver dúvidas entre
- * "valor errado" e "variável em falta na Vercel".
- */
-export const adminConfigStatus = createServerFn({ method: "GET" }).handler(
-  async (): Promise<AdminEnvStatus> => adminEnvStatus(),
-);
+/** Lista todos os acessos de administração (exclusivo Admin Geral). */
+export const adminListOperators = createServerFn({ method: "POST" })
+  .validator((input: { token?: string }) => input)
+  .handler(async ({ data }): Promise<TeamListResult> => {
+    const payload = verifySessionToken(data?.token);
+    if (!payload) return { ok: false, error: "Sessão inválida ou expirada." };
+    if (payload.role !== "geral") {
+      return { ok: false, error: "Apenas o Admin Geral pode gerir os acessos da equipa." };
+    }
+    return { ok: true, operators: await listAllAdminOperators() };
+  });
+
+/** Adiciona ou actualiza um acesso de telefone + chave (exclusivo Admin Geral). */
+export const adminSaveOperator = createServerFn({ method: "POST" })
+  .validator(
+    (input: {
+      token?: string;
+      operator?: {
+        id?: string | undefined;
+        name?: string;
+        phone?: string;
+        key?: string | undefined;
+        role?: AdminRole;
+        active?: boolean | undefined;
+      };
+    }) => input,
+  )
+  .handler(async ({ data }): Promise<TeamListResult> => {
+    const payload = verifySessionToken(data?.token);
+    if (!payload) return { ok: false, error: "Sessão inválida ou expirada." };
+    if (payload.role !== "geral") {
+      return { ok: false, error: "Apenas o Admin Geral pode criar ou alterar acessos." };
+    }
+    const op = data?.operator;
+    if (!op) return { ok: false, error: "Dados do acesso em falta." };
+
+    const saved = await saveStoredOperator({
+      id: op.id,
+      name: op.name ?? "",
+      phone: op.phone ?? "",
+      key: op.key,
+      role: op.role === "geral" ? "geral" : "ajustes",
+      active: op.active,
+    });
+    if (!saved.ok) {
+      return { ok: false, error: saved.error ?? "Não foi possível guardar o acesso." };
+    }
+    return { ok: true, operators: await listAllAdminOperators() };
+  });
+
+/** Remove um acesso guardado no servidor (exclusivo Admin Geral). */
+export const adminDeleteOperator = createServerFn({ method: "POST" })
+  .validator((input: { token?: string; id?: string }) => input)
+  .handler(async ({ data }): Promise<TeamListResult> => {
+    const payload = verifySessionToken(data?.token);
+    if (!payload) return { ok: false, error: "Sessão inválida ou expirada." };
+    if (payload.role !== "geral") {
+      return { ok: false, error: "Apenas o Admin Geral pode remover acessos." };
+    }
+    const id = (data?.id ?? "").trim();
+    if (!id) return { ok: false, error: "Identificador em falta." };
+    const removed = await removeStoredOperator(id);
+    if (!removed.ok) {
+      return { ok: false, error: removed.error ?? "Não foi possível remover o acesso." };
+    }
+    return { ok: true, operators: await listAllAdminOperators() };
+  });

@@ -444,7 +444,22 @@ function CriarContaPage() {
                       </p>
                     )}
 
-                    <div className="mt-6 border-t border-slate-100 pt-5 text-center text-xs text-slate-500">
+                    <p className="mt-4 text-center text-[11px] leading-relaxed text-slate-500">
+                      Ao criar conta, concorda com os{" "}
+                      <Link to="/termos" className="font-semibold text-[#5A67F5] hover:underline">
+                        Termos de Uso
+                      </Link>{" "}
+                      e a{" "}
+                      <Link
+                        to="/privacidade"
+                        className="font-semibold text-[#5A67F5] hover:underline"
+                      >
+                        Política de Privacidade
+                      </Link>{" "}
+                      da AlphaGamer.
+                    </p>
+
+                    <div className="mt-5 border-t border-slate-100 pt-5 text-center text-xs text-slate-500">
                       Já tem uma conta registada?{" "}
                       <Link to="/entrar" className="font-semibold text-[#5A67F5] hover:underline">
                         Iniciar sessão

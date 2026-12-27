@@ -119,7 +119,9 @@ export function SiteChrome({ children }: { children: ReactNode }) {
     location.pathname.startsWith("/conta") ||
     location.pathname.startsWith("/criar-conta") ||
     location.pathname.startsWith("/entrar") ||
-    location.pathname.startsWith("/recuperar-palavra-passe");
+    location.pathname.startsWith("/recuperar-palavra-passe") ||
+    location.pathname.startsWith("/privacidade") ||
+    location.pathname.startsWith("/termos");
   const { bar, skeleton, skeletonPath, runId } = usePageTransition();
 
   // Expõe a altura real do cabeçalho (muda entre mobile e desktop) para que o
@@ -719,7 +721,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
               }`}
             >
               <p className={`text-xs ${isLightPage ? "text-slate-500" : "text-muted-foreground"}`}>
-                © 2026 AlphaGamer · Moçambique. Todos os direitos reservados.
+                © 2026 AlphaGamer · alphagamer.online · Moçambique. Todos os direitos reservados.
               </p>
               <div
                 className={`flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-medium ${

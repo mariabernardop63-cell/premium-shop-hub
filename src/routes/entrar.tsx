@@ -252,6 +252,18 @@ function EntrarPage() {
                   <span>{googleBusy ? "A ligar ao Google…" : "Continuar com o Google"}</span>
                 </button>
 
+                <p className="mt-2.5 text-center text-[11px] leading-relaxed text-slate-500">
+                  Ao continuar, concorda com os{" "}
+                  <Link to="/termos" className="font-semibold text-[#5A67F5] hover:underline">
+                    Termos de Uso
+                  </Link>{" "}
+                  e a{" "}
+                  <Link to="/privacidade" className="font-semibold text-[#5A67F5] hover:underline">
+                    Política de Privacidade
+                  </Link>{" "}
+                  da AlphaGamer.
+                </p>
+
                 {inIframe && (
                   <p className="mt-2.5 rounded-xl bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
                     Nota: em pré-visualizações incorporadas, caso o Google bloqueie a janela,

@@ -12,6 +12,7 @@ import {
   Globe,
   Handshake,
   ImagePlus,
+  KeyRound,
   LayoutDashboard,
   Loader2,
   Lock,
@@ -21,19 +22,21 @@ import {
   MessageSquare,
   Package,
   Pencil,
+  Phone,
   Plus,
+  RefreshCw,
   Search,
   Send,
+  Shield,
   ShieldCheck,
   ShoppingBag,
-  Sparkles,
   Star,
   StickyNote,
-  Tag,
   Trash2,
   TrendingUp,
   Upload,
   User,
+  UserCheck,
   Users,
   Wallet,
   X,
@@ -53,27 +56,24 @@ import { useCatalog } from "@/components/catalog-provider";
 import { FakeGroupPanel } from "@/components/admin-fake-group";
 import { GroupModerationPanel } from "@/components/admin-group-messages";
 import { SiteSettingsPanel } from "@/components/admin-site-settings";
+import { TeamAccessPanel } from "@/components/admin-team-panel";
 import {
   fetchAccounts,
   fetchNegotiations,
   fetchNotes,
   fetchOrders,
-  fetchProducts,
   fetchProfiles,
   isOnline,
   removeAccount,
   removeNote,
-  removeProduct,
   saveAccount,
   saveNote,
-  saveProduct,
   updateNegotiation,
   updateOrder,
   type AccountRow,
   type AdminOrder,
   type NegotiationRow,
   type NoteRow,
-  type ProductRow,
   type ProfileAccount,
 } from "@/lib/db";
 import {
@@ -87,15 +87,23 @@ import {
   type SupportSessionRow,
 } from "@/lib/chat";
 import {
+  authenticateAdmin,
+  claimInitialAdmin,
   decryptSecret,
   endAdminSession,
   encryptSecret,
   fetchAdminConfig,
   isEncryptedValue,
   restoreAdminSession,
-  verifyAdminIdentity,
-  verifyAdminSecondFactor,
 } from "@/lib/admin-auth";
+import {
+  canRoleAccessTab,
+  canRoleAlterContent,
+  formatAdminPhoneInput,
+  ROLE_LABEL,
+  type AdminSessionUser,
+  type AdminTab,
+} from "@/lib/admin-roles";
 import { formatMT, parseMT } from "@/lib/format";
 import { avatarColorFor } from "@/lib/avatar";
 import {
@@ -138,7 +146,6 @@ type AdminData = {
   orders: AdminOrder[] | null;
   negotiations: NegotiationRow[] | null;
   notes: NoteRow[] | null;
-  products: ProductRow[] | null;
   accounts: AccountRow[] | null;
   sessions: SupportSessionRow[] | null;
   loading: boolean;
@@ -285,7 +292,6 @@ const safeHttpUrl = (value: string | null | undefined): string | null => {
 const TABLE_LABEL: Record<string, string> = {
   profiles: "perfis (utilizadores)",
   orders: "compras",
-  products: "produtos",
   accounts: "contas ACC",
   notes: "notas",
   support: "mensagens de suporte",
@@ -323,14 +329,14 @@ const fieldClass =
 /* ------------------------------------------------------------------ porta */
 
 function AdminPage() {
-  const [unlocked, setUnlocked] = useState(false);
+  const [adminUser, setAdminUser] = useState<AdminSessionUser | null>(null);
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
     let alive = true;
-    void restoreAdminSession().then((ok) => {
+    void restoreAdminSession().then((restored) => {
       if (!alive) return;
-      if (ok) setUnlocked(true);
+      setAdminUser(restored);
       setChecking(false);
     });
     return () => {
@@ -340,28 +346,31 @@ function AdminPage() {
 
   const lock = useCallback(() => {
     endAdminSession();
-    setUnlocked(false);
+    setAdminUser(null);
   }, []);
 
   if (checking) {
     return (
-      <div className="ag-admin-light grid min-h-dvh place-items-center bg-background">
-        <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
+      <div className="ag-admin-light grid min-h-dvh place-items-center bg-white">
+        <span className="flex items-center gap-2.5 text-sm font-medium text-slate-500">
           <Loader2 size={16} className="animate-spin text-primary" /> A verificar sessão…
         </span>
       </div>
     );
   }
 
-  return unlocked ? <AdminApp onLock={lock} /> : <AdminGate onUnlock={() => setUnlocked(true)} />;
+  return adminUser ? (
+    <AdminApp admin={adminUser} onLock={lock} />
+  ) : (
+    <AdminGate onUnlock={(user) => setAdminUser(user)} />
+  );
 }
 
-function AdminGate({ onUnlock }: { onUnlock: () => void }) {
-  const [step, setStep] = useState<1 | 2>(1);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
-  const [show, setShow] = useState(false);
+function AdminGate({ onUnlock }: { onUnlock: (admin: AdminSessionUser) => void }) {
+  const [phone, setPhone] = useState("");
+  const [authKey, setAuthKey] = useState("");
+  const [setupName, setSetupName] = useState("Admin Geral");
+  const [showKey, setShowKey] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [shake, setShake] = useState(0);
@@ -377,6 +386,8 @@ function AdminGate({ onUnlock }: { onUnlock: () => void }) {
     };
   }, []);
 
+  const isBootstrap = config?.needsBootstrap === true;
+
   const fail = (message: string) => {
     setError(message);
     setShake((n) => n + 1);
@@ -385,281 +396,241 @@ function AdminGate({ onUnlock }: { onUnlock: () => void }) {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (busy) return;
-    setBusy(true);
     setError("");
+
+    const cleanPhone = phone.replace(/\D/g, "");
+    if (cleanPhone.length < 8) {
+      fail("Introduz um número de telefone válido (ex.: 84 123 4567).");
+      return;
+    }
+    if (authKey.trim().length < (isBootstrap ? 6 : 4)) {
+      fail(
+        isBootstrap
+          ? "A chave de autenticação do Admin Geral deve ter pelo menos 6 caracteres."
+          : "Introduz a tua chave de autenticação.",
+      );
+      return;
+    }
+
+    setBusy(true);
     try {
-      if (step === 1) {
-        const result = await verifyAdminIdentity(email, password);
-        if (!result.ok) {
-          fail(result.error ?? "Credenciais incorrectas.");
-          return;
-        }
-        setStep(2);
-        setCode("");
+      const result = isBootstrap
+        ? await claimInitialAdmin(setupName, cleanPhone, authKey)
+        : await authenticateAdmin(cleanPhone, authKey);
+
+      if (!result.ok || !result.admin) {
+        fail(result.error ?? "Credenciais incorrectas.");
         return;
       }
-      const result = await verifyAdminSecondFactor(code);
-      if (!result.ok) {
-        fail(result.error ?? "Código incorrecto.");
-        return;
-      }
-      onUnlock();
+      onUnlock(result.admin);
     } finally {
       setBusy(false);
     }
   };
 
-  const busyLabel = busy ? (step === 1 ? "A verificar…" : "A validar…") : null;
-
-  const faltaVariavel = config ? !config.emailSet || !config.passwordSet || !config.codeSet : false;
-
   return (
-    <div className="ag-admin-light relative grid min-h-dvh place-items-center overflow-hidden bg-background px-4 py-8">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_18%_18%,rgba(90,103,245,0.09),transparent_42%),radial-gradient(circle_at_82%_84%,rgba(90,103,245,0.06),transparent_46%)]"
-      />
+    <div className="ag-admin-light flex min-h-dvh flex-col justify-between bg-white px-4 py-8 sm:px-6">
+      <div />
+
       <div
         key={shake}
-        className="relative w-full max-w-sm ag-shake"
+        className="mx-auto w-full max-w-[420px]"
         style={shake ? { animation: "ag-shake 0.4s ease-in-out" } : undefined}
       >
-        <div className="rounded-2xl border border-slate-200/90 bg-surface p-7 shadow-[0_18px_50px_rgba(15,23,42,0.08)]">
-          <div className="flex items-center gap-2.5">
-            <img src="/alphagamer-logo.png" alt="" className="size-10 object-contain" />
-            <span className="flex flex-col font-display text-lg font-bold uppercase leading-[0.9] text-slate-900">
-              <span>Alpha</span>
-              <span className="text-primary">Gamer</span>
-            </span>
-          </div>
-
-          <div className="mt-5 flex items-center gap-2">
-            {([1, 2] as const).map((item) => (
-              <span key={item} className="flex items-center gap-2">
-                <span
-                  className={cn(
-                    "grid size-6 place-items-center rounded-full font-mono text-[11px] font-bold transition-colors",
-                    step >= item
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-surface-2 text-muted-foreground",
-                  )}
-                >
-                  {item}
+        <div className="rounded-2xl border border-slate-200 bg-white p-7 shadow-[0_20px_56px_rgba(15,23,42,0.07)] sm:p-8">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <img src="/alphagamer-logo.png" alt="AlphaGamer" className="size-9 object-contain" />
+              <div className="leading-none">
+                <span className="block font-display text-base font-bold uppercase tracking-tight text-slate-900">
+                  Alpha<span className="text-primary">Gamer</span>
                 </span>
-                {item === 1 && <span className="h-px w-6 bg-border" aria-hidden="true" />}
-              </span>
-            ))}
-            <span className="ml-1 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-              {step === 1 ? "identificação" : "código de segurança"}
+                <span className="mt-0.5 block text-[11px] font-medium text-slate-500">
+                  Consola Administrativa
+                </span>
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700">
+              <ShieldCheck size={13} className="text-primary" aria-hidden="true" />2 Chaves
             </span>
           </div>
 
-          <p className="mt-5 font-mono text-[11px] uppercase tracking-widest text-accent">
-            Área reservada
-          </p>
-          <h1 className="mt-1.5 font-display text-2xl font-bold">
-            {step === 1 ? "Administração" : "Segundo factor"}
-          </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            {step === 1
-              ? "Etapa 1 de 2 — email e palavra passe do administrador."
-              : "Etapa 2 de 2 — introduz o código de segurança para concluir o acesso."}
-          </p>
+          <div className="mt-6 border-t border-slate-100 pt-6">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+              {isBootstrap ? "Configurar Admin Geral" : "Acesso reservado"}
+            </h1>
+            <p className="mt-1.5 text-sm leading-relaxed text-slate-500">
+              {isBootstrap
+                ? "Define o primeiro acesso (#1 Admin Geral) com telefone e chave de autenticação. Depois poderás adicionar outros operadores."
+                : "Valida a tua identidade com o número de telefone e a tua chave de autenticação."}
+            </p>
+          </div>
 
-          <form onSubmit={submit} className="mt-6 space-y-3">
-            {step === 1 ? (
-              <>
+          <form onSubmit={submit} noValidate className="mt-6 space-y-4">
+            {isBootstrap && (
+              <div>
+                <label
+                  htmlFor="admin-setup-name"
+                  className="mb-1.5 block text-xs font-semibold text-slate-700"
+                >
+                  Nome do administrador
+                </label>
                 <div className="relative">
                   <User
                     size={16}
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+                    className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
                     aria-hidden="true"
                   />
                   <input
-                    type="email"
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    autoFocus
-                    autoComplete="username"
-                    aria-label="Email do administrador"
-                    placeholder="Email"
-                    className="h-11 w-full rounded-md border border-input bg-background pl-10 pr-3.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+                    id="admin-setup-name"
+                    type="text"
+                    value={setupName}
+                    onChange={(event) => setSetupName(event.target.value)}
+                    placeholder="Admin Geral"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3.5 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-primary focus:ring-2 focus:ring-primary/15"
                   />
                 </div>
-
-                <div className="relative">
-                  <Lock
-                    size={16}
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type={show ? "text" : "password"}
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    autoComplete="current-password"
-                    aria-label="Palavra passe de administração"
-                    placeholder="Palavra passe"
-                    className="h-11 w-full rounded-md border border-input bg-background pl-10 pr-11 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShow((v) => !v)}
-                    aria-label={show ? "Ocultar palavra passe" : "Mostrar palavra passe"}
-                    className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
-                  >
-                    {show ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div className="relative">
-                <ShieldCheck
-                  size={16}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  value={code}
-                  onChange={(event) =>
-                    setCode(event.target.value.replace(/[^\d]/g, "").slice(0, 8))
-                  }
-                  autoFocus
-                  aria-label="Código de segurança"
-                  placeholder="Código de 6 dígitos"
-                  className="h-11 w-full rounded-md border border-input bg-background pl-10 pr-3.5 font-mono text-sm tracking-[0.4em] outline-none transition-colors placeholder:font-sans placeholder:tracking-normal placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
-                />
               </div>
             )}
 
-            {error && <p className="text-xs font-medium text-destructive">{error}</p>}
+            <div>
+              <label
+                htmlFor="admin-phone"
+                className="mb-1.5 flex items-center justify-between text-xs font-semibold text-slate-700"
+              >
+                <span>Chave 1 · Número de telefone</span>
+                <span className="font-mono text-[10px] font-medium text-slate-400">MZ +258</span>
+              </label>
+              <div className="relative flex items-center">
+                <span className="pointer-events-none absolute left-3.5 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500">
+                  <Phone size={15} className="text-slate-400" aria-hidden="true" />
+                  <span>+258</span>
+                </span>
+                <input
+                  id="admin-phone"
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  autoFocus
+                  value={formatAdminPhoneInput(phone)}
+                  onChange={(event) => setPhone(event.target.value.replace(/\D/g, "").slice(0, 12))}
+                  placeholder="84 123 4567"
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-[5.15rem] pr-3.5 font-mono text-[15px] font-semibold tracking-wide text-slate-900 outline-none transition-colors placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 focus:border-primary focus:ring-2 focus:ring-primary/15"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="admin-auth-key"
+                className="mb-1.5 block text-xs font-semibold text-slate-700"
+              >
+                Chave 2 · Chave de autenticação
+              </label>
+              <div className="relative">
+                <KeyRound
+                  size={16}
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                  aria-hidden="true"
+                />
+                <input
+                  id="admin-auth-key"
+                  type={showKey ? "text" : "password"}
+                  value={authKey}
+                  onChange={(event) => setAuthKey(event.target.value)}
+                  autoComplete={isBootstrap ? "new-password" : "current-password"}
+                  placeholder={isBootstrap ? "Cria uma chave segura (mín. 6)" : "Introduz a chave"}
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-11 font-mono text-sm text-slate-900 outline-none transition-colors placeholder:font-sans placeholder:text-slate-400 focus:border-primary focus:ring-2 focus:ring-primary/15"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKey((v) => !v)}
+                  aria-label={showKey ? "Ocultar chave" : "Mostrar chave"}
+                  className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-slate-400 transition-colors hover:text-slate-700"
+                >
+                  {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </div>
+
+            {error && (
+              <p
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+              >
+                {error}
+              </p>
+            )}
 
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary text-sm font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-95 disabled:opacity-60"
             >
               {busy ? (
                 <>
                   <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-                  {busyLabel}
-                </>
-              ) : step === 1 ? (
-                <>
-                  Continuar
-                  <ChevronRight size={16} />
+                  <span>{isBootstrap ? "A guardar acesso…" : "A validar chaves…"}</span>
                 </>
               ) : (
                 <>
-                  Entrar no painel
-                  <ChevronRight size={16} />
+                  <span>{isBootstrap ? "Guardar Admin Geral e entrar" : "Validar acesso"}</span>
+                  <ChevronRight size={16} aria-hidden="true" />
                 </>
               )}
             </button>
-
-            {step === 2 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setStep(1);
-                  setCode("");
-                  setError("");
-                }}
-                disabled={busy}
-                className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-border text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-              >
-                Voltar atrás
-              </button>
-            )}
           </form>
 
-          <div className="mt-5 flex items-start gap-2 rounded-lg border border-border bg-background px-3 py-2.5">
-            <ShieldCheck size={15} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Acesso em duas etapas. As credenciais ficam guardadas apenas como resumo criográfico —
-              nunca em texto claro no código.
-            </p>
-          </div>
-
-          {config && (
-            <div className="mt-3 rounded-lg border border-border bg-background px-3 py-2.5">
-              <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-                Variáveis do servidor
-              </p>
-              <p className="mt-1 font-mono text-[10px] leading-relaxed text-muted-foreground">
-                ADMIN_EMAIL {config.emailSet ? "✓" : "✗"} · ADMIN_PASSWORD{" "}
-                {config.passwordSet ? "✓" : "✗"} · ADMIN_2FA_CODE {config.codeSet ? "✓" : "✗"}
-                {faltaVariavel ? (
-                  <span className="text-destructive">
-                    {" "}
-                    — em falta: cria estas variáveis na Vercel (ambientes Production E Preview) e
-                    faz redeploy.
-                  </span>
-                ) : !config.codeDigitsOk ? (
-                  <span className="text-destructive">
-                    {" "}
-                    — o código de segurança deve conter só dígitos.
-                  </span>
-                ) : (
-                  <span>
-                    {" "}
-                    — todas definidas ✓; se continuares a falhar, confirma os valores na Vercel.
-                  </span>
-                )}
+          <div className="mt-6 rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-3">
+            <div className="flex items-start gap-2.5">
+              <Shield size={15} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+              <p className="text-[11px] leading-relaxed text-slate-600">
+                <strong className="font-semibold text-slate-800">Perfis de acesso:</strong> o{" "}
+                <strong className="font-semibold text-slate-800">Admin Geral</strong> tem controlo
+                total; os <strong className="font-semibold text-slate-800">Operadores</strong>{" "}
+                efectuam apenas ajustes operacionais sem poder de alteração.
               </p>
             </div>
-          )}
+          </div>
         </div>
-
-        <p className="mt-4 text-center font-mono text-[11px] text-muted-foreground">
-          © 2026 AlphaGamer · Painel interno
-        </p>
       </div>
+
+      <p className="mt-6 text-center text-xs text-slate-400">
+        © 2026 AlphaGamer · Acesso restrito por telefone e chave
+      </p>
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ shell */
 
-type Tab =
-  | "dashboard"
-  | "users"
-  | "orders"
-  | "negocios"
-  | "sales"
-  | "products"
-  | "accounts"
-  | "payments"
-  | "notes"
-  | "messages"
-  | "grupo"
-  | "moderar"
-  | "site";
+type Tab = AdminTab;
 
-const TABS: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "users", label: "Utilizadores", icon: Users },
-  { id: "orders", label: "Compras", icon: ShoppingBag },
-  { id: "negocios", label: "Negociações", icon: Handshake },
-  { id: "sales", label: "Vendas", icon: TrendingUp },
-  { id: "products", label: "Produtos", icon: Package },
-  { id: "accounts", label: "ACC · Contas", icon: Boxes },
-  { id: "payments", label: "Pagamentos", icon: Wallet },
-  { id: "messages", label: "Mensagens", icon: MessageSquare },
-  { id: "grupo", label: "Fake grupo", icon: Megaphone },
-  { id: "moderar", label: "Grupo · Moderação", icon: ShieldCheck },
-  { id: "site", label: "Site · Rodapé", icon: Globe },
-  { id: "notes", label: "Notas", icon: StickyNote },
+const TABS: {
+  id: Tab;
+  label: string;
+  section: "Operação" | "Comunidade" | "Administração";
+  icon: typeof LayoutDashboard;
+}[] = [
+  { id: "dashboard", label: "Dashboard", section: "Operação", icon: LayoutDashboard },
+  { id: "users", label: "Utilizadores", section: "Operação", icon: Users },
+  { id: "orders", label: "Compras", section: "Operação", icon: ShoppingBag },
+  { id: "negocios", label: "Negociações", section: "Operação", icon: Handshake },
+  { id: "sales", label: "Vendas", section: "Operação", icon: TrendingUp },
+  { id: "messages", label: "Mensagens", section: "Operação", icon: MessageSquare },
+  { id: "moderar", label: "Grupo · Moderação", section: "Comunidade", icon: ShieldCheck },
+  { id: "grupo", label: "Fake grupo", section: "Comunidade", icon: Megaphone },
+  { id: "accounts", label: "ACC · Contas", section: "Administração", icon: Boxes },
+  { id: "payments", label: "Pagamentos", section: "Administração", icon: Wallet },
+  { id: "site", label: "Site · Rodapé", section: "Administração", icon: Globe },
+  { id: "notes", label: "Notas", section: "Administração", icon: StickyNote },
+  { id: "team", label: "Equipa · Acessos", section: "Administração", icon: UserCheck },
 ];
 
 const LIVE_TABLES = [
   "profiles",
   "orders",
   "negotiations",
-  "products",
   "accounts",
   "notes",
   "support_sessions",
@@ -667,7 +638,7 @@ const LIVE_TABLES = [
   "chat_messages",
 ] as const;
 
-function AdminApp({ onLock }: { onLock: () => void }) {
+function AdminApp({ admin, onLock }: { admin: AdminSessionUser; onLock: () => void }) {
   const catalog = useCatalog();
   const [tab, setTab] = useState<Tab>("dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -679,7 +650,6 @@ function AdminApp({ onLock }: { onLock: () => void }) {
     orders: AdminOrder[] | null;
     negotiations: NegotiationRow[] | null;
     notes: NoteRow[] | null;
-    products: ProductRow[] | null;
     accounts: AccountRow[] | null;
     sessions: SupportSessionRow[] | null;
   }>({
@@ -687,10 +657,22 @@ function AdminApp({ onLock }: { onLock: () => void }) {
     orders: null,
     negotiations: null,
     notes: null,
-    products: null,
     accounts: null,
     sessions: null,
   });
+
+  const canAlter = canRoleAlterContent(admin.role);
+  const allowedTabs = useMemo(
+    () => TABS.filter((item) => canRoleAccessTab(admin.role, item.id)),
+    [admin.role],
+  );
+
+  // Garante que um operador sem permissão nunca permanece numa secção restrita
+  useEffect(() => {
+    if (!canRoleAccessTab(admin.role, tab)) {
+      setTab("dashboard");
+    }
+  }, [admin.role, tab]);
 
   useEffect(() => {
     const request = ++requestRef.current;
@@ -699,21 +681,18 @@ function AdminApp({ onLock }: { onLock: () => void }) {
       fetchProfiles(),
       fetchOrders(),
       fetchNegotiations(),
-      fetchNotes(),
-      fetchProducts(),
+      canAlter ? fetchNotes() : Promise.resolve([]),
       fetchAccounts(),
       fetchSupportSessions(),
-    ]).then(([profiles, orders, negotiations, notes, products, accounts, sessions]) => {
-      // Respostas velhas ficam de fora: um fetch lento não pode repor contas que
-      // já foram apagadas enquanto este pedido ainda andava a caminho.
+    ]).then(([profiles, orders, negotiations, notes, accounts, sessions]) => {
       if (!alive || requestRef.current !== request) return;
-      setState({ profiles, orders, negotiations, notes, products, accounts, sessions });
+      setState({ profiles, orders, negotiations, notes, accounts, sessions });
       setLoading(false);
     });
     return () => {
       alive = false;
     };
-  }, [tick]);
+  }, [tick, canAlter]);
 
   useEffect(() => {
     const stop = subscribeLive([...LIVE_TABLES], () => setTick((value) => value + 1));
@@ -735,10 +714,10 @@ function AdminApp({ onLock }: { onLock: () => void }) {
       missing: loading
         ? []
         : [
-            ...(["profiles", "orders", "negotiations", "notes"] as const).filter(
+            ...(["profiles", "orders", "negotiations"] as const).filter(
               (key) => state[key] === null,
             ),
-            ...(state.products === null ? ["products"] : []),
+            ...(canAlter && state.notes === null ? ["notes"] : []),
             ...(state.accounts === null ? ["accounts"] : []),
             ...(state.sessions === null ? ["support"] : []),
           ],
@@ -747,95 +726,120 @@ function AdminApp({ onLock }: { onLock: () => void }) {
         catalog.refetch();
       },
     }),
-    [state, loading, catalog, refresh],
+    [state, loading, catalog, refresh, canAlter],
   );
 
   const showMissing = useSteadyFlag(value.missing.length > 0, SCHEMA_HINT_DELAY);
 
   const go = (next: Tab) => {
+    if (!canRoleAccessTab(admin.role, next)) return;
     setTab(next);
     setMenuOpen(false);
   };
 
-  const active = TABS.find((item) => item.id === tab)!;
+  const active = allowedTabs.find((item) => item.id === tab) ?? allowedTabs[0]!;
+  const sections = ["Operação", "Comunidade", "Administração"] as const;
 
   const sidebar = (
-    <nav className="flex h-full flex-col">
-      <div className="flex items-center gap-2.5 px-5 py-5">
-        <img src="/alphagamer-logo.png" alt="" className="size-9 object-contain" />
+    <nav className="flex h-full flex-col overflow-y-auto">
+      <div className="flex items-center gap-2.5 border-b border-slate-100 px-5 py-4">
+        <img src="/alphagamer-logo.png" alt="AlphaGamer" className="size-8 object-contain" />
         <span className="flex flex-col font-display text-sm font-bold uppercase leading-[0.9] text-slate-900">
           <span>Alpha</span>
           <span className="text-primary">Gamer</span>
         </span>
-        <span className="ml-auto rounded-full bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-primary">
-          admin
+        <span
+          className={cn(
+            "ml-auto rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+            canAlter ? "bg-primary/10 text-primary" : "bg-sky-50 text-sky-700",
+          )}
+        >
+          {canAlter ? "Geral" : "Ajustes"}
         </span>
       </div>
 
-      <div className="px-3 pb-2">
-        <p className="px-2 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-          Gestão
-        </p>
-      </div>
-
-      <ul className="flex-1 space-y-0.5 px-3">
-        {TABS.map((item) => {
-          const Icon = item.icon;
-          const on = item.id === tab;
+      <div className="flex-1 space-y-4 px-3 py-4">
+        {sections.map((sectionName) => {
+          const items = allowedTabs.filter((item) => item.section === sectionName);
+          if (items.length === 0) return null;
           return (
-            <li key={item.id}>
-              <button
-                type="button"
-                onClick={() => go(item.id)}
-                aria-current={on ? "page" : undefined}
-                className={cn(
-                  "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
-                  on
-                    ? "bg-primary text-primary-foreground shadow-sm shadow-primary/25"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
-                )}
-              >
-                <Icon size={17} aria-hidden="true" />
-                {item.label}
-                {on && <ChevronRight size={15} className="ml-auto" aria-hidden="true" />}
-              </button>
-            </li>
+            <div key={sectionName}>
+              <p className="mb-1.5 px-2.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-400">
+                {sectionName}
+              </p>
+              <ul className="space-y-0.5">
+                {items.map((item) => {
+                  const Icon = item.icon;
+                  const on = item.id === active.id;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => go(item.id)}
+                        aria-current={on ? "page" : undefined}
+                        className={cn(
+                          "flex min-h-[40px] w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
+                          on
+                            ? "bg-primary text-primary-foreground shadow-xs shadow-primary/20"
+                            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+                        )}
+                      >
+                        <Icon size={16} aria-hidden="true" />
+                        <span className="truncate">{item.label}</span>
+                        {on && (
+                          <ChevronRight size={14} className="ml-auto shrink-0" aria-hidden="true" />
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           );
         })}
-      </ul>
+      </div>
 
-      <div className="border-t border-border p-3">
-        <div className="flex items-center gap-3 rounded-lg bg-surface-2 px-3 py-2.5">
-          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
-            <User size={16} />
+      <div className="border-t border-slate-200 p-3">
+        <div className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5">
+          <span
+            className={cn(
+              "grid size-9 shrink-0 place-items-center rounded-full text-white",
+              canAlter ? "bg-primary" : "bg-sky-600",
+            )}
+          >
+            {canAlter ? <ShieldCheck size={16} /> : <Shield size={16} />}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold">Admin AlphaGamer</span>
-            <span className="block truncate text-[11px] text-muted-foreground">sessão local</span>
+            <span className="block truncate text-xs font-bold text-slate-900">{admin.name}</span>
+            <span className="block truncate font-mono text-[10px] text-slate-500">
+              {ROLE_LABEL[admin.role]} · {admin.phoneMasked}
+            </span>
           </span>
         </div>
-        <a
-          href="/"
-          className="mt-2 flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
-        >
-          <LogOut size={14} /> Ver a loja
-        </a>
-        <button
-          type="button"
-          onClick={onLock}
-          className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
-        >
-          <Lock size={14} /> Bloquear painel
-        </button>
+        <div className="mt-2 grid grid-cols-2 gap-1.5">
+          <a
+            href="/"
+            className="flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+          >
+            <LogOut size={13} /> Loja
+          </a>
+          <button
+            type="button"
+            onClick={onLock}
+            className="flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-600 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+          >
+            <Lock size={13} /> Bloquear
+          </button>
+        </div>
       </div>
     </nav>
   );
 
   return (
     <AdminDataContext.Provider value={value}>
-      <div className="ag-admin-light min-h-dvh bg-background lg:flex">
+      <div className="ag-admin-light min-h-dvh bg-[#F8FAFC] text-slate-900 lg:flex">
         {/* Sidebar desktop */}
-        <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r border-border bg-surface shadow-[1px_0_0_rgba(15,23,42,0.03)] lg:block">
+        <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r border-slate-200 bg-white lg:block">
           {sidebar}
         </aside>
 
@@ -843,16 +847,16 @@ function AdminApp({ onLock }: { onLock: () => void }) {
         {menuOpen && (
           <div className="fixed inset-0 z-50 lg:hidden">
             <div
-              className="absolute inset-0 bg-slate-900/35 backdrop-blur-sm"
+              className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs"
               onClick={() => setMenuOpen(false)}
               aria-hidden="true"
             />
-            <div className="absolute inset-y-0 left-0 w-72 max-w-[85vw] border-r border-border bg-surface shadow-2xl">
+            <div className="absolute inset-y-0 left-0 w-[290px] max-w-[86vw] border-r border-slate-200 bg-white shadow-2xl">
               <button
                 type="button"
                 onClick={() => setMenuOpen(false)}
                 aria-label="Fechar menu"
-                className="absolute right-3 top-4 grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-surface-2"
+                className="absolute right-2.5 top-3.5 grid size-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X size={18} />
               </button>
@@ -863,55 +867,91 @@ function AdminApp({ onLock }: { onLock: () => void }) {
 
         <div className="min-w-0 flex-1">
           {/* Topbar */}
-          <header className="sticky top-0 z-40 border-b border-border bg-surface/95 backdrop-blur">
-            <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
+          <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
+            <div className="flex h-15 items-center gap-2.5 px-3.5 sm:h-16 sm:gap-3 sm:px-6">
               <button
                 type="button"
                 onClick={() => setMenuOpen(true)}
                 aria-label="Abrir menu"
-                className="grid size-9 shrink-0 place-items-center rounded-md border border-border text-muted-foreground transition-colors hover:text-foreground lg:hidden"
+                className="grid size-10 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 transition-colors hover:bg-slate-50 lg:hidden"
               >
                 <Menu size={18} />
               </button>
 
               <div className="min-w-0 flex-1">
-                <p className="truncate font-display text-lg font-bold">{active.label}</p>
-                <p className="hidden truncate text-[11px] text-muted-foreground sm:block">
-                  Painel de controlo AlphaGamer · Supabase em tempo real
+                <div className="flex items-center gap-2">
+                  <h1 className="truncate font-display text-base font-bold text-slate-900 sm:text-lg">
+                    {active.label}
+                  </h1>
+                  <span
+                    className={cn(
+                      "hidden rounded-full px-2 py-0.5 text-[10px] font-semibold sm:inline-block",
+                      canAlter ? "bg-primary/10 text-primary" : "bg-sky-50 text-sky-700",
+                    )}
+                  >
+                    {ROLE_LABEL[admin.role]}
+                  </span>
+                </div>
+                <p className="hidden truncate text-[11px] text-slate-500 md:block">
+                  {canAlter
+                    ? "Admin Geral · Controlo total sobre operações e definições"
+                    : "Operador · Modo de ajustes operacionais (alterações estruturais bloqueadas)"}
                 </p>
               </div>
 
-              <WhatsAppBadge />
+              <div className="flex shrink-0 items-center gap-2">
+                <WhatsAppBadge />
 
-              <span className="hidden items-center gap-1.5 rounded-full border border-[#0f9d58]/35 bg-[#0f9d58]/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-[#0f9d58] sm:inline-flex">
-                <span className="size-1.5 animate-pulse rounded-full bg-[#0f9d58]" /> tempo real
-              </span>
+                <button
+                  type="button"
+                  onClick={refresh}
+                  aria-label="Actualizar dados"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 sm:px-3"
+                >
+                  <RefreshCw size={14} className={loading ? "animate-spin text-primary" : ""} />
+                  <span className="hidden sm:inline">
+                    {loading ? "A sincronizar…" : "Actualizar"}
+                  </span>
+                </button>
 
-              <button
-                type="button"
-                onClick={refresh}
-                className="hidden shrink-0 items-center gap-1.5 rounded-full border border-accent/35 bg-accent/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-accent transition-colors hover:bg-accent/20 sm:inline-flex"
-              >
-                <Activity size={12} /> {loading ? "a sincronizar…" : "actualizar"}
-              </button>
+                <button
+                  type="button"
+                  onClick={onLock}
+                  aria-label="Bloquear painel"
+                  className="grid size-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 transition-colors hover:border-rose-200 hover:text-rose-600 lg:hidden"
+                >
+                  <Lock size={15} />
+                </button>
+              </div>
             </div>
           </header>
 
-          <main className="px-4 py-6 sm:px-6 sm:py-8">
+          <main className="mx-auto w-full max-w-[1440px] px-3.5 py-5 sm:px-6 sm:py-7">
+            {!canAlter && (
+              <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-xs text-sky-900">
+                <Shield size={15} className="mt-0.5 shrink-0 text-sky-600" aria-hidden="true" />
+                <p className="leading-relaxed">
+                  Sessão <strong>Operador · Ajustes</strong> ({admin.phoneMasked}). Podes actualizar
+                  estados operacionais e moderar restrições; alterações de catálogo, pagamentos ou
+                  equipa pertencem ao Admin Geral.
+                </p>
+              </div>
+            )}
+
             <MissingTables missing={showMissing ? value.missing : []} />
-            {tab === "dashboard" && <Dashboard />}
-            {tab === "users" && <UsersPanel />}
-            {tab === "orders" && <OrdersPanel />}
-            {tab === "negocios" && <NegotiationsPanel />}
-            {tab === "products" && <ProductsPanel />}
-            {tab === "accounts" && <AccountsPanel />}
-            {tab === "sales" && <SalesPanel />}
-            {tab === "payments" && <PaymentsPanel />}
-            {tab === "messages" && <MessagesPanel />}
-            {tab === "grupo" && <FakeGroupPanel />}
-            {tab === "moderar" && <GroupModerationPanel />}
-            {tab === "site" && <SiteSettingsPanel />}
-            {tab === "notes" && <NotesPanel />}
+            {active.id === "dashboard" && <Dashboard />}
+            {active.id === "users" && <UsersPanel />}
+            {active.id === "orders" && <OrdersPanel />}
+            {active.id === "negocios" && <NegotiationsPanel />}
+            {active.id === "sales" && <SalesPanel />}
+            {active.id === "messages" && <MessagesPanel />}
+            {active.id === "moderar" && <GroupModerationPanel canAlter={canAlter} />}
+            {canAlter && active.id === "grupo" && <FakeGroupPanel />}
+            {canAlter && active.id === "accounts" && <AccountsPanel />}
+            {canAlter && active.id === "payments" && <PaymentsPanel />}
+            {canAlter && active.id === "site" && <SiteSettingsPanel />}
+            {canAlter && active.id === "notes" && <NotesPanel />}
+            {canAlter && active.id === "team" && <TeamAccessPanel />}
           </main>
         </div>
       </div>
@@ -951,7 +991,7 @@ function StatCard({
           {icon}
         </span>
       </div>
-      <p className="mt-3 font-display text-2xl font-bold sm:text-3xl">{value}</p>
+      <p className="mt-3 font-display text-2xl font-bold tabular-nums sm:text-3xl">{value}</p>
       <p className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
         <TrendingUp size={12} className="text-[#0f9d58]" aria-hidden="true" />
         {hint}
@@ -1012,8 +1052,8 @@ function Dashboard() {
   const maxBar = Math.max(1, ...weekBars.map((bar) => bar.value));
   const kindMeta: { key: OrderKind; label: string; color: string }[] = [
     { key: "recarga", label: "Recargas", color: "bg-primary" },
-    { key: "produto", label: "Produtos", color: "bg-accent" },
     { key: "acc", label: "ACC · Contas", color: "bg-[#0f9d58]" },
+    { key: "venda", label: "Vendas", color: "bg-accent" },
   ];
 
   return (
@@ -1061,16 +1101,23 @@ function Dashboard() {
             {weekBars.map((bar, index) => (
               <div
                 key={`${bar.day}-${index}`}
-                className="flex min-w-0 flex-1 flex-col items-center gap-2"
+                className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5"
               >
-                <span className="font-mono text-[10px] text-muted-foreground">{bar.value}</span>
-                <div
-                  className="w-full rounded-t-md bg-gradient-to-t from-primary to-primary/60 transition-all"
-                  style={{
-                    height: `${Math.max(2, Math.round((bar.value / maxBar) * 100))}%`,
-                    opacity: bar.value === 0 ? 0.25 : 1,
-                  }}
-                />
+                <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                  {bar.value}
+                </span>
+                <div className="flex h-32 w-full items-end">
+                  <div
+                    className="w-full rounded-t-md bg-gradient-to-t from-primary to-primary/65 transition-all"
+                    style={{
+                      height:
+                        bar.value === 0
+                          ? "4px"
+                          : `${Math.max(10, Math.round((bar.value / maxBar) * 100))}%`,
+                      opacity: bar.value === 0 ? 0.25 : 1,
+                    }}
+                  />
+                </div>
                 <span className="text-[10px] text-muted-foreground">{bar.day}</span>
               </div>
             ))}
@@ -1241,7 +1288,53 @@ function UsersPanel() {
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="divide-y divide-border md:hidden">
+            {filtered.map((person) => (
+              <div key={person.id} className="flex items-start gap-3 px-4 py-3.5">
+                <UserAvatar
+                  name={person.name}
+                  src={person.avatar}
+                  onlineDot={person.online}
+                  className="size-10 text-xs"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-sm font-semibold">{person.name}</p>
+                    <span
+                      className={cn(
+                        "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium",
+                        person.online
+                          ? "bg-[#0f9d58]/12 text-[#0f9d58]"
+                          : "bg-surface-2 text-muted-foreground",
+                      )}
+                    >
+                      {person.online ? "Online" : relativeTime(person.lastSeen)}
+                    </span>
+                  </div>
+                  <p className="truncate text-xs text-muted-foreground">{person.email}</p>
+                  <div className="mt-1.5 flex items-center gap-3 font-mono text-[11px] text-muted-foreground tabular-nums">
+                    <span>{person.orders} pedidos</span>
+                    <span>·</span>
+                    <span className="font-semibold text-foreground">{formatMT(person.spent)}</span>
+                    <span className="ml-auto">{person.since}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+            {filtered.length === 0 && (
+              <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+                {profiles === null
+                  ? loading
+                    ? "A carregar utilizadores…"
+                    : "Sem ligação à tabela de perfis — corre o schema.sql para começar."
+                  : rows.length === 0
+                    ? "Ainda não há utilizadores registados."
+                    : `Sem resultados para “${query}”.`}
+              </p>
+            )}
+          </div>
+
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[560px] text-sm">
               <thead>
                 <tr className="border-b border-border text-left font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
@@ -1270,11 +1363,13 @@ function UsersPanel() {
                         </span>
                       </span>
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                    <td className="px-4 py-3 font-mono text-xs text-muted-foreground tabular-nums">
                       {person.since}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono">{person.orders}</td>
-                    <td className="px-4 py-3 text-right font-mono">{formatMT(person.spent)}</td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums">{person.orders}</td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums">
+                      {formatMT(person.spent)}
+                    </td>
                     <td className="px-4 py-3 sm:px-5">
                       <span
                         className={cn(
@@ -1365,86 +1460,152 @@ function OrdersTable({
   }, [profiles]);
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px] text-sm">
-        <thead>
-          <tr className="border-b border-border text-left font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-            <th className="px-4 py-2.5 font-medium sm:px-5">Referência</th>
-            <th className="px-4 py-2.5 font-medium">Artigo</th>
-            {!compact && <th className="px-4 py-2.5 font-medium">Comprador</th>}
-            <th className="px-4 py-2.5 text-right font-medium">Valor</th>
-            {!compact && <th className="px-4 py-2.5 font-medium">Método</th>}
-            <th className="px-4 py-2.5 font-medium">Estado</th>
-            <th className="px-4 py-2.5 font-medium sm:px-5">Data</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {rows.map((order) => (
-            <tr
-              key={order.id}
-              onClick={() => onSelect?.(order)}
-              className={cn(
-                "transition-colors hover:bg-background/70",
-                onSelect && "cursor-pointer",
-              )}
-            >
-              <td className="px-4 py-3 font-mono text-xs sm:px-5">{order.ref}</td>
-              <td className="px-4 py-3">
-                <p className="font-medium">{order.item}</p>
-                <span className="mt-0.5 inline-block rounded-sm bg-surface-2 px-1.5 py-px font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
-                  {KIND_LABEL[order.kind]}
-                </span>
-                {order.kind === "premio" && order.raw.payment_method === "campanha" && (
-                  <span className="mt-1 block w-fit rounded-sm bg-amber-400/15 px-1.5 py-px font-mono text-[10px] uppercase tracking-wide text-amber-600">
-                    🏆 Campanha de convites
-                  </span>
-                )}
-              </td>
-              {!compact && (
-                <td className="px-4 py-3">
-                  <span className="flex items-center gap-2.5 text-muted-foreground">
-                    <UserAvatar
-                      name={order.buyer}
-                      src={order.raw.user_id ? (avatarByUser.get(order.raw.user_id) ?? null) : null}
-                      className="size-7 text-[10px]"
-                    />
-                    <span className="min-w-0 truncate">{order.buyer}</span>
-                  </span>
-                </td>
-              )}
-              <td className="px-4 py-3 text-right font-mono">{formatMT(order.amount)}</td>
-              {!compact && (
-                <td className="px-4 py-3 text-muted-foreground">
-                  <span className="block">{order.method}</span>
-                  {(() => {
-                    const proof = (order.raw.proof_message ?? "").toLowerCase();
-                    if (!proof.includes("firstreach") && !proof.includes("frp_")) return null;
-                    return (
-                      <span className="mt-0.5 inline-block rounded-sm bg-primary/10 px-1.5 py-px font-mono text-[9px] font-semibold uppercase tracking-wide text-primary">
-                        FirstReach
-                      </span>
-                    );
-                  })()}
-                </td>
-              )}
-              <td className="px-4 py-3">
+    <>
+      {/* Vista mobile em cartões sem scroll horizontal */}
+      <ul className="divide-y divide-border md:hidden">
+        {rows.map((order) => {
+          const proof = (order.raw.proof_message ?? "").toLowerCase();
+          const isFirstReach = proof.includes("firstreach") || proof.includes("frp_");
+          const cardContent = (
+            <>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-slate-900">{order.item}</p>
+                  <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                    {order.ref} · {KIND_LABEL[order.kind]}
+                  </p>
+                </div>
                 <span
                   className={cn(
-                    "inline-block rounded-full px-2 py-0.5 text-[11px] font-medium capitalize",
+                    "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium capitalize",
                     STATUS_STYLE[order.status],
                   )}
                 >
                   {STATUS_LABEL[order.status]}
                 </span>
-              </td>
-              <td className="px-4 py-3 font-mono text-xs text-muted-foreground sm:px-5">
-                {order.date}
-              </td>
+              </div>
+
+              {!compact && (
+                <p className="mt-1.5 truncate text-xs text-muted-foreground">
+                  {order.buyer} · {order.method}
+                  {isFirstReach ? " · FirstReach" : ""}
+                </p>
+              )}
+
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                  {formatMT(order.amount)}
+                </span>
+                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {order.date}
+                </span>
+              </div>
+            </>
+          );
+          return (
+            <li key={order.id}>
+              {onSelect ? (
+                <button
+                  type="button"
+                  onClick={() => onSelect(order)}
+                  className="w-full px-4 py-3.5 text-left transition-colors active:bg-slate-50"
+                >
+                  {cardContent}
+                </button>
+              ) : (
+                <div className="w-full px-4 py-3.5 text-left">{cardContent}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      {/* Vista desktop tabular */}
+      <div className="hidden overflow-x-auto md:block">
+        <table className="w-full min-w-[720px] text-sm">
+          <thead>
+            <tr className="border-b border-border text-left font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+              <th className="px-4 py-2.5 font-medium sm:px-5">Referência</th>
+              <th className="px-4 py-2.5 font-medium">Artigo</th>
+              {!compact && <th className="px-4 py-2.5 font-medium">Comprador</th>}
+              <th className="px-4 py-2.5 text-right font-medium">Valor</th>
+              {!compact && <th className="px-4 py-2.5 font-medium">Método</th>}
+              <th className="px-4 py-2.5 font-medium">Estado</th>
+              <th className="px-4 py-2.5 font-medium sm:px-5">Data</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {rows.map((order) => (
+              <tr
+                key={order.id}
+                onClick={() => onSelect?.(order)}
+                className={cn(
+                  "transition-colors hover:bg-background/70",
+                  onSelect && "cursor-pointer",
+                )}
+              >
+                <td className="px-4 py-3 font-mono text-xs tabular-nums sm:px-5">{order.ref}</td>
+                <td className="px-4 py-3">
+                  <p className="font-medium">{order.item}</p>
+                  <span className="mt-0.5 inline-block rounded-sm bg-surface-2 px-1.5 py-px font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
+                    {KIND_LABEL[order.kind]}
+                  </span>
+                  {order.kind === "premio" && order.raw.payment_method === "campanha" && (
+                    <span className="mt-1 block w-fit rounded-sm bg-amber-400/15 px-1.5 py-px font-mono text-[10px] uppercase tracking-wide text-amber-600">
+                      🏆 Campanha de convites
+                    </span>
+                  )}
+                </td>
+                {!compact && (
+                  <td className="px-4 py-3">
+                    <span className="flex items-center gap-2.5 text-muted-foreground">
+                      <UserAvatar
+                        name={order.buyer}
+                        src={
+                          order.raw.user_id ? (avatarByUser.get(order.raw.user_id) ?? null) : null
+                        }
+                        className="size-7 text-[10px]"
+                      />
+                      <span className="min-w-0 truncate">{order.buyer}</span>
+                    </span>
+                  </td>
+                )}
+                <td className="px-4 py-3 text-right font-mono tabular-nums">
+                  {formatMT(order.amount)}
+                </td>
+                {!compact && (
+                  <td className="px-4 py-3 text-muted-foreground">
+                    <span className="block">{order.method}</span>
+                    {(() => {
+                      const proof = (order.raw.proof_message ?? "").toLowerCase();
+                      if (!proof.includes("firstreach") && !proof.includes("frp_")) return null;
+                      return (
+                        <span className="mt-0.5 inline-block rounded-sm bg-primary/10 px-1.5 py-px font-mono text-[9px] font-semibold uppercase tracking-wide text-primary">
+                          FirstReach
+                        </span>
+                      );
+                    })()}
+                  </td>
+                )}
+                <td className="px-4 py-3">
+                  <span
+                    className={cn(
+                      "inline-block rounded-full px-2 py-0.5 text-[11px] font-medium capitalize",
+                      STATUS_STYLE[order.status],
+                    )}
+                  >
+                    {STATUS_LABEL[order.status]}
+                  </span>
+                </td>
+                <td className="px-4 py-3 font-mono text-xs text-muted-foreground tabular-nums sm:px-5">
+                  {order.date}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -1666,11 +1827,11 @@ function OrderDetail({ order, onClose }: { order: OrderView; onClose: () => void
           )}
 
           <section className="rounded-xl border border-border bg-surface p-4">
-            <h3 className="font-display text-sm font-semibold">Estado do pedido</h3>
+            <h3 className="font-display text-sm font-semibold">Ajustar estado do pedido</h3>
             <p className="mt-1 text-[11px] text-muted-foreground">
               A mudança é guardada de imediato na base de dados.
             </p>
-            <div className="mt-3 grid grid-cols-3 gap-2">
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
               {(
                 [
                   "pendente",
@@ -1687,7 +1848,7 @@ function OrderDetail({ order, onClose }: { order: OrderView; onClose: () => void
                   onClick={() => void change(option)}
                   disabled={busy}
                   className={cn(
-                    "inline-flex items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-xs font-medium transition-colors disabled:opacity-50",
+                    "inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-xs font-medium transition-colors disabled:opacity-50",
                     status === option
                       ? "border-primary bg-primary/10 text-primary"
                       : "border-border bg-background text-muted-foreground hover:border-primary/50",
@@ -1735,7 +1896,6 @@ function OrdersPanel() {
   const filters: { id: "tudo" | "pagos" | OrderKind; label: string }[] = [
     { id: "tudo", label: "Tudo" },
     { id: "pagos", label: "Pagos" },
-    { id: "produto", label: "Produtos" },
     { id: "recarga", label: "Recargas" },
     { id: "acc", label: "ACC" },
     { id: "venda", label: "Vendas" },
@@ -1744,23 +1904,25 @@ function OrdersPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {filters.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setFilter(item.id)}
-            className={cn(
-              "rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors",
-              filter === item.id
-                ? "bg-primary text-primary-foreground"
-                : "border border-border bg-surface text-muted-foreground hover:border-primary/50 hover:text-foreground",
-            )}
-          >
-            {item.label}
-          </button>
-        ))}
-        <div className="relative ml-auto">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {filters.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setFilter(item.id)}
+              className={cn(
+                "min-h-[34px] rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors",
+                filter === item.id
+                  ? "bg-primary text-primary-foreground"
+                  : "border border-border bg-surface text-muted-foreground hover:border-primary/50 hover:text-foreground",
+              )}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <div className="relative w-full sm:ml-auto sm:w-72">
           <Search
             size={14}
             className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
@@ -1771,10 +1933,10 @@ function OrdersPanel() {
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Referência, artigo ou comprador"
             aria-label="Procurar compra"
-            className="h-9 w-full rounded-md border border-input bg-background pl-8 pr-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25 sm:w-72"
+            className="h-9 w-full rounded-md border border-input bg-background pl-8 pr-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
           />
         </div>
-        <span className="font-mono text-xs text-muted-foreground">
+        <span className="font-mono text-xs text-muted-foreground tabular-nums">
           {rows.length} pedidos · {formatMT(total)}
         </span>
       </div>
@@ -1789,7 +1951,7 @@ function OrdersPanel() {
                 : `Compras de ${KIND_LABEL[filter as OrderKind]}`}
           </h2>
           <p className="text-[11px] text-muted-foreground">
-            Clica num pedido para veres o comprador, o contact e o comprovativo.
+            Toca num pedido para veres o comprador, o contacto e ajustar o estado.
           </p>
         </div>
         {rows.length === 0 ? (
@@ -1808,585 +1970,6 @@ function OrdersPanel() {
       </section>
 
       {selected && <OrderDetail order={selected} onClose={() => setSelectedId(null)} />}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ produtos */
-
-type EditableProduct = {
-  id: string;
-  name: string;
-  brand: string;
-  price: string;
-  condition: "novo" | "2mao";
-  origin: "nacional" | "internacional";
-  description: string;
-  bio: string;
-  card: string;
-  hero: string;
-  gallery: string[];
-  specs: { label: string; value: string }[];
-  features: string;
-  featured: boolean;
-  active: boolean;
-};
-
-const emptyProduct = (): EditableProduct => ({
-  id: `novo-${Date.now()}`,
-  name: "",
-  brand: "",
-  price: "",
-  condition: "novo",
-  origin: "nacional",
-  description: "",
-  bio: "",
-  card: "",
-  hero: "",
-  gallery: [],
-  specs: [],
-  features: "",
-  featured: false,
-  active: true,
-});
-
-const productFromRow = (row: ProductRow): EditableProduct => ({
-  id: row.id,
-  name: row.name,
-  brand: row.brand,
-  price: row.price,
-  condition: row.condition === "2mao" ? "2mao" : "novo",
-  origin: row.origin === "internacional" ? "internacional" : "nacional",
-  description: row.description,
-  bio: row.bio,
-  card: row.card_image,
-  hero: row.hero_image,
-  gallery: Array.isArray(row.gallery) ? row.gallery : [],
-  specs: Array.isArray(row.specs) ? row.specs : [],
-  features: (Array.isArray(row.features) ? row.features : []).join("\n"),
-  featured: row.featured === true,
-  active: row.active !== false,
-});
-
-const productToRow = (draft: EditableProduct, position: number): ProductRow => ({
-  id: draft.id,
-  name: draft.name.trim(),
-  brand: draft.brand.trim(),
-  price: draft.price.trim(),
-  condition: draft.condition,
-  origin: draft.origin,
-  description: draft.description,
-  bio: draft.bio,
-  card_image: draft.card.trim(),
-  hero_image: draft.hero.trim() || draft.card.trim(),
-  gallery: draft.gallery,
-  specs: draft.specs,
-  features: draft.features
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean),
-  featured: draft.featured,
-  active: draft.active,
-  position,
-});
-
-function ProductsPanel() {
-  const { products, refresh } = useAdminData();
-  const productsSource = products === null ? "erro" : "db";
-  const [items, setItems] = useState<EditableProduct[]>([]);
-  const [origin, setOrigin] = useState<"nacional" | "internacional">("nacional");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<EditableProduct | null>(null);
-  const [dbError, setDbError] = useState<string | null>(null);
-
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const run = async (id: string, task: () => Promise<unknown>) => {
-    if (busyId) return;
-    setBusyId(id);
-    try {
-      await task();
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  useEffect(() => {
-    if (products) setItems(products.map(productFromRow));
-  }, [products]);
-
-  const visible = items.filter((item) => item.origin === origin);
-  const selected = items.find((item) => item.id === selectedId) ?? null;
-
-  const open = (item: EditableProduct | null) => {
-    setSelectedId(item?.id ?? null);
-    setDbError(null);
-    setDraft(item ? structuredClone(item) : { ...emptyProduct(), origin });
-  };
-
-  const close = () => {
-    setSelectedId(null);
-    setDraft(null);
-    setDbError(null);
-  };
-
-  const save = async () => {
-    if (!draft || !draft.name.trim()) return;
-    const position = Math.max(
-      0,
-      items.findIndex((item) => item.id === draft.id),
-    );
-    setDbError(null);
-    const result = await saveProduct(productToRow(draft, position));
-    if (!result.ok) {
-      setDbError(result.error ?? "Não foi possível guardar o artigo.");
-      return;
-    }
-    setItems((prev) => {
-      const exists = prev.some((item) => item.id === draft.id);
-      return exists ? prev.map((item) => (item.id === draft.id ? draft : item)) : [...prev, draft];
-    });
-    refresh();
-    close();
-  };
-
-  const remove = async (id: string) => {
-    setDbError(null);
-    const result = await removeProduct(id);
-    if (!result.ok) {
-      setDbError(result.error ?? "Não foi possível remover o artigo.");
-      return;
-    }
-    setItems((prev) => prev.filter((item) => item.id !== id));
-    if (selectedId === id) close();
-    refresh();
-  };
-
-  const toggleActive = async (item: EditableProduct) => {
-    const next = { ...item, active: !item.active };
-    const position = Math.max(
-      0,
-      items.findIndex((entry) => entry.id === item.id),
-    );
-    setDbError(null);
-    const result = await saveProduct(productToRow(next, position));
-    if (!result.ok) {
-      setDbError(result.error ?? "Não foi possível actualizar o artigo.");
-      return;
-    }
-    setItems((prev) => prev.map((entry) => (entry.id === item.id ? next : entry)));
-    refresh();
-  };
-
-  // Alterna entre novo e 2.ª mão: só quando está marcado como usado é que o
-  // selo "2ª mão" aparece na loja.
-  const toggleCondition = async (item: EditableProduct) => {
-    const next: EditableProduct = {
-      ...item,
-      condition: item.condition === "novo" ? "2mao" : "novo",
-    };
-    next.specs = next.specs.map((spec) =>
-      spec.label === "Estado"
-        ? {
-            ...spec,
-            value: next.condition === "novo" ? "Novo" : "2.ª mão · testado na loja",
-          }
-        : spec,
-    );
-    const position = Math.max(
-      0,
-      items.findIndex((entry) => entry.id === item.id),
-    );
-    setDbError(null);
-    const result = await saveProduct(productToRow(next, position));
-    if (!result.ok) {
-      setDbError(result.error ?? "Não foi possível actualizar o artigo.");
-      return;
-    }
-    setItems((prev) => prev.map((entry) => (entry.id === item.id ? next : entry)));
-    if (selectedId === item.id) setDraft(next);
-    refresh();
-  };
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-surface-2 p-1">
-          {(["nacional", "internacional"] as const).map((option) => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => setOrigin(option)}
-              aria-pressed={origin === option}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                origin === option
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {option === "internacional" && <Globe size={13} />}
-              {option === "internacional" ? "Internacionais master" : "Nacionais"}
-            </button>
-          ))}
-        </div>
-
-        <span className="font-mono text-xs text-muted-foreground">
-          {visible.length} artigos ·{" "}
-          {productsSource === "erro" ? "sem ligação à base de dados" : "base de dados"}
-        </span>
-
-        <button
-          type="button"
-          onClick={() => open(null)}
-          className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
-        >
-          <Plus size={15} /> Publicar artigo
-        </button>
-      </div>
-
-      {dbError && (
-        <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">
-          {dbError}
-        </p>
-      )}
-
-      <div className="grid gap-4 lg:grid-cols-5">
-        <section className="lg:col-span-3">
-          {visible.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-14 text-center">
-              <Package size={26} className="mx-auto text-muted-foreground" aria-hidden="true" />
-              <p className="mt-3 font-display text-base font-semibold">Ainda sem artigos</p>
-              <p className="mx-auto mt-1 max-w-xs text-sm text-muted-foreground">
-                Publica o primeiro artigo desta categoria para aparecer na loja.
-              </p>
-            </div>
-          ) : (
-            <ul className="grid gap-3 sm:grid-cols-2">
-              {visible.map((item) => (
-                <li
-                  key={item.id}
-                  className="group overflow-hidden rounded-xl border border-border bg-surface"
-                >
-                  <div className="flex gap-3 p-3">
-                    <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-lg border border-border bg-background">
-                      {item.card ? (
-                        <img src={item.card} alt="" className="size-full object-cover" />
-                      ) : (
-                        <ImagePlus size={18} className="text-muted-foreground" />
-                      )}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-display text-sm font-semibold">
-                        {item.name || "Sem nome"}
-                      </p>
-                      <p className="truncate text-[11px] text-muted-foreground">
-                        {item.brand} · {item.condition === "novo" ? "novo" : "2ª mão"}
-                      </p>
-                      <p className="mt-1 font-mono text-sm font-bold text-primary">
-                        {item.price || "—"}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 border-t border-border bg-background/60 px-3 py-2">
-                    <button
-                      type="button"
-                      onClick={() => open(item)}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-medium transition-colors hover:border-primary/60"
-                    >
-                      <Pencil size={12} /> Editar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void run(`pub-${item.id}`, () => toggleActive(item))}
-                      disabled={busyId !== null}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-medium transition-colors hover:border-primary/60 disabled:opacity-60"
-                    >
-                      {busyId === `pub-${item.id}` ? (
-                        <Loader2 size={12} className="animate-spin" />
-                      ) : item.active ? (
-                        <Eye size={12} />
-                      ) : (
-                        <EyeOff size={12} />
-                      )}
-                      {item.active ? "Publicado" : "Oculto"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void run(`cond-${item.id}`, () => toggleCondition(item))}
-                      disabled={busyId !== null}
-                      title={
-                        item.condition === "novo"
-                          ? "Marcar como usado (2.ª mão)"
-                          : "Marcar como novo"
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-medium transition-colors hover:border-primary/60 disabled:opacity-60"
-                    >
-                      {busyId === `cond-${item.id}` ? (
-                        <Loader2 size={12} className="animate-spin" />
-                      ) : (
-                        <Tag size={12} />
-                      )}
-                      {item.condition === "novo" ? "Novo" : "2.ª mão"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void run(`rm-${item.id}`, () => remove(item.id))}
-                      disabled={busyId !== null}
-                      className="ml-auto inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-destructive disabled:opacity-60"
-                    >
-                      {busyId === `rm-${item.id}` ? (
-                        <Loader2 size={12} className="animate-spin" />
-                      ) : (
-                        <Trash2 size={12} />
-                      )}
-                      Remover
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="lg:col-span-2">
-          {draft ? (
-            <div className="rounded-xl border border-primary/40 bg-surface">
-              <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                <div>
-                  <p className="font-mono text-[10px] uppercase tracking-widest text-accent">
-                    {draft.origin === "internacional" ? "Internacional master" : "Artigo nacional"}
-                  </p>
-                  <h2 className="font-display text-sm font-semibold">
-                    {selected ? "Editar artigo" : "Novo artigo"}
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={close}
-                  aria-label="Fechar editor"
-                  className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-surface-2"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div className="max-h-[70vh] space-y-3 overflow-y-auto p-4">
-                <Field label="Nome do artigo">
-                  <input
-                    value={draft.name}
-                    onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-                    placeholder="Oppo R11s"
-                    className={fieldClass}
-                  />
-                </Field>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="Marca">
-                    <input
-                      value={draft.brand}
-                      onChange={(event) => setDraft({ ...draft, brand: event.target.value })}
-                      placeholder="Oppo"
-                      className={fieldClass}
-                    />
-                  </Field>
-                  <Field
-                    label="Preço"
-                    hint={
-                      parseMT(draft.price) > 0
-                        ? `Normalizado: ${formatMT(parseMT(draft.price))}`
-                        : undefined
-                    }
-                  >
-                    <input
-                      value={draft.price}
-                      onChange={(event) => setDraft({ ...draft, price: event.target.value })}
-                      placeholder="5.500 MT"
-                      className={fieldClass}
-                    />
-                  </Field>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="Condição">
-                    <select
-                      value={draft.condition}
-                      onChange={(event) =>
-                        setDraft({ ...draft, condition: event.target.value as "novo" | "2mao" })
-                      }
-                      className={cn(fieldClass, "cursor-pointer")}
-                    >
-                      <option value="novo">Novo</option>
-                      <option value="2mao">2ª mão</option>
-                    </select>
-                  </Field>
-                  <Field label="Categoria">
-                    <select
-                      value={draft.origin}
-                      onChange={(event) =>
-                        setDraft({
-                          ...draft,
-                          origin: event.target.value as "nacional" | "internacional",
-                        })
-                      }
-                      className={cn(fieldClass, "cursor-pointer")}
-                    >
-                      <option value="nacional">Nacional</option>
-                      <option value="internacional">Internacional master</option>
-                    </select>
-                  </Field>
-                </div>
-
-                <Field label="Rótulo curto (aparece no cartão)">
-                  <input
-                    value={draft.bio}
-                    onChange={(event) => setDraft({ ...draft, bio: event.target.value })}
-                    placeholder="novo · testado na loja"
-                    className={fieldClass}
-                  />
-                </Field>
-
-                <Field label="Descrição completa">
-                  <textarea
-                    value={draft.description}
-                    onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-                    rows={4}
-                    className="w-full resize-none rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
-                  />
-                </Field>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <ImageSlot
-                    label="Imagem principal do card"
-                    hint="É esta que os users veem na loja."
-                    value={draft.card}
-                    onChange={(card) => setDraft({ ...draft, card })}
-                    placeholder="/r11s.png"
-                    frame="aspect-[4/3]"
-                  >
-                    <div className="space-y-1 border-t border-border px-2 py-1.5">
-                      <p className="truncate text-[11px] font-semibold">
-                        {draft.name || "Sem nome"}
-                      </p>
-                      <p className="truncate font-mono text-[11px] font-bold text-primary">
-                        {draft.price || "—"}
-                      </p>
-                    </div>
-                  </ImageSlot>
-                  <ImageSlot
-                    label="Imagem de visualização"
-                    hint="A primeira que aparece ao abrir."
-                    value={draft.hero}
-                    onChange={(hero) => setDraft({ ...draft, hero })}
-                    placeholder="/r11s.png"
-                    frame="aspect-square"
-                  />
-                </div>
-
-                <GalleryField
-                  label="Mais fotos"
-                  photos={draft.gallery}
-                  onChange={(gallery) => setDraft({ ...draft, gallery })}
-                  placeholder={"/r11s-2.png\n/r11s-3.png"}
-                />
-
-                <Field label="Especificações (label | valor)">
-                  <div className="space-y-2">
-                    {draft.specs.map((spec, index) => (
-                      <div key={`${spec.label}-${index}`} className="flex gap-2">
-                        <input
-                          value={spec.label}
-                          onChange={(event) => {
-                            const specs = [...draft.specs];
-                            specs[index] = { ...specs[index]!, label: event.target.value };
-                            setDraft({ ...draft, specs });
-                          }}
-                          placeholder="RAM"
-                          className={cn(fieldClass, "h-9")}
-                        />
-                        <input
-                          value={spec.value}
-                          onChange={(event) => {
-                            const specs = [...draft.specs];
-                            specs[index] = { ...specs[index]!, value: event.target.value };
-                            setDraft({ ...draft, specs });
-                          }}
-                          placeholder="6 GB"
-                          className={cn(fieldClass, "h-9")}
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDraft({ ...draft, specs: draft.specs.filter((_, i) => i !== index) })
-                          }
-                          aria-label="Remover especificação"
-                          className="grid size-9 shrink-0 place-items-center rounded-md border border-border text-muted-foreground transition-colors hover:text-destructive"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDraft({ ...draft, specs: [...draft.specs, { label: "", value: "" }] })
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-border px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground"
-                    >
-                      <Plus size={12} /> Adicionar linha
-                    </button>
-                  </div>
-                </Field>
-
-                <Field label="Destaques (um por linha)">
-                  <textarea
-                    value={draft.features}
-                    onChange={(event) => setDraft({ ...draft, features: event.target.value })}
-                    rows={3}
-                    placeholder={
-                      "Entrega para todas as províncias e distritos\nApoio pós-venda no chat AlphaGamer"
-                    }
-                    className="w-full resize-none rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
-                  />
-                </Field>
-              </div>
-
-              <div className="flex gap-2 border-t border-border px-4 py-3">
-                <button
-                  type="button"
-                  onClick={close}
-                  className="h-10 flex-1 rounded-md border border-border text-sm font-medium transition-colors hover:border-primary/60"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void run("save-product", save)}
-                  disabled={busyId !== null || !draft.name.trim()}
-                  className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md bg-primary text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-45"
-                >
-                  {busyId === "save-product" ? (
-                    <>
-                      <Loader2 size={15} className="animate-spin" /> A guardar…
-                    </>
-                  ) : (
-                    <>
-                      <Check size={15} /> Guardar
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-xl border border-dashed border-border bg-surface px-6 py-12 text-center">
-              <Pencil size={24} className="mx-auto text-muted-foreground" aria-hidden="true" />
-              <p className="mt-3 font-display text-base font-semibold">Editor</p>
-              <p className="mx-auto mt-1 max-w-[24ch] text-sm text-muted-foreground">
-                Escolhe um artigo para editar ou publica um novo.
-              </p>
-            </div>
-          )}
-        </section>
-      </div>
     </div>
   );
 }
@@ -2985,7 +2568,7 @@ function AccountsPanel() {
                   <p className="mt-1 truncate text-[11px] text-muted-foreground">
                     Nível {account.level || "—"} · {account.region || "—"} · {account.status}
                   </p>
-                  <div className="mt-2 flex items-center gap-2 border-t border-border pt-2">
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
                     <button
                       type="button"
                       onClick={() => open(account)}
@@ -3101,7 +2684,7 @@ function AccountsPanel() {
               </div>
 
               <div className="max-h-[70vh] space-y-3 overflow-y-auto p-4">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Field label="Nome da conta">
                     <input
                       value={draft.name}
@@ -3120,7 +2703,7 @@ function AccountsPanel() {
                   </Field>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Field label="Jogo">
                     <select
                       value={draft.game}
@@ -3151,7 +2734,7 @@ function AccountsPanel() {
                   </Field>
                 </div>
 
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <Field label="Nível">
                     <input
                       value={draft.level}
@@ -3178,7 +2761,7 @@ function AccountsPanel() {
                   </Field>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Field label="Ano de criação" hint="Usado nos filtros de /acc">
                     <input
                       value={draft.created}
@@ -3204,7 +2787,7 @@ function AccountsPanel() {
                   </Field>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <ImageSlot
                     label="Imagem principal do card"
                     hint="É esta que os users veem na lista."

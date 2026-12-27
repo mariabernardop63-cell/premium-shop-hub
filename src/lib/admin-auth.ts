@@ -1,98 +1,117 @@
 import {
-  adminConfigStatus,
-  adminLogin,
+  adminAuthenticate,
+  adminBootstrapStatus,
+  adminClaimFirstAdmin,
+  adminDeleteOperator,
+  adminListOperators,
+  adminSaveOperator,
   adminValidateSession,
-  adminVerifyCode,
   type AdminEnvStatus,
+  type AdminOperatorView,
+  type AdminRole,
+  type AdminSessionUser,
 } from "@/lib/admin-server";
 
 /**
- * Lado do cliente da autenticação do painel de administração.
- *
- * A verificação acontece no servidor (server functions em `admin-server.ts`):
- * aqui só ficam o token de sessão assinado, o desafio pendente e a chave do
- * cofre de notas — material que o servidor entrega depois de as duas etapas
- * passarem. Nenhum resumo, sal ou palavra passe vive neste módulo.
+ * Cliente da autenticação do painel admin (2 chaves: telefone + chave de autenticação).
+ * A validação e o controlo de perfil ("geral" vs "ajustes") ocorrem no servidor.
  */
 
-const SESSION_KEY = "alphagamer.admin.session.v2";
+const SESSION_KEY = "alphagamer.admin.session.v3";
 
 const NOTE_PREFIX = "ag1.";
 const encoder = new TextEncoder();
 
-let challenge: string | null = null;
 let sessionToken: string | null = null;
 let notesKeyHex: string | null = null;
+let sessionAdmin: AdminSessionUser | null = null;
 
-export type GateResult = { ok: boolean; error?: string | undefined };
+export type GateResult = {
+  ok: boolean;
+  error?: string | undefined;
+  admin?: AdminSessionUser | undefined;
+};
 
-const remember = (token: string, keyHex: string | undefined): void => {
+const remember = (token: string, admin: AdminSessionUser, keyHex: string | undefined): void => {
   sessionToken = token;
-  notesKeyHex = keyHex ?? null;
+  sessionAdmin = admin;
+  notesKeyHex = admin.role === "geral" ? (keyHex ?? null) : null;
   try {
     window.sessionStorage.setItem(SESSION_KEY, token);
   } catch {
-    /* modo privado: a sessão fica só em memória */
+    /* modo privado: sessão fica apenas em memória */
   }
 };
 
-/** Etapa 1 — email + palavra passe. */
-export async function verifyAdminIdentity(email: string, password: string): Promise<GateResult> {
-  if (!email.trim() || !password) return { ok: false, error: "Preenche os dois campos." };
+export function getAdminSessionUser(): AdminSessionUser | null {
+  return sessionAdmin;
+}
+
+export function getAdminRole(): AdminRole {
+  return sessionAdmin?.role ?? "ajustes";
+}
+
+/** Autentica com as 2 chaves: número de telefone e código/chave de autenticação. */
+export async function authenticateAdmin(phone: string, code: string): Promise<GateResult> {
+  if (!phone.trim() || !code.trim()) {
+    return { ok: false, error: "Introduz o número de telefone e a chave de autenticação." };
+  }
   try {
-    const result = await adminLogin({ data: { email, password } });
-    if (!result.ok || !result.challenge) {
+    const result = await adminAuthenticate({ data: { phone, code } });
+    if (!result.ok || !result.token || !result.admin) {
       return { ok: false, error: result.error ?? "Credenciais incorrectas." };
     }
-    challenge = result.challenge;
-    return { ok: true };
+    remember(result.token, result.admin, result.keyHex);
+    return { ok: true, admin: result.admin };
   } catch {
-    return { ok: false, error: "Não foi possível verificar agora. Tenta de novo." };
+    return { ok: false, error: "Não foi possível validar o acesso agora. Tenta de novo." };
   }
 }
 
-/** Etapa 2 — código de dois factores. Só funciona depois da etapa 1. */
-export async function verifyAdminSecondFactor(code: string): Promise<GateResult> {
-  if (!challenge) return { ok: false, error: "Começa pela etapa do email." };
+/** Configuração inicial do primeiro Admin Geral quando ainda não existem chaves no servidor. */
+export async function claimInitialAdmin(
+  name: string,
+  phone: string,
+  code: string,
+): Promise<GateResult> {
   try {
-    const result = await adminVerifyCode({ data: { challenge, code } });
-    if (!result.ok || !result.token) {
-      return { ok: false, error: result.error ?? "Código incorrecto." };
+    const result = await adminClaimFirstAdmin({ data: { name, phone, code } });
+    if (!result.ok || !result.token || !result.admin) {
+      return { ok: false, error: result.error ?? "Não foi possível guardar o Admin Geral." };
     }
-    challenge = null;
-    remember(result.token, result.keyHex);
-    return { ok: true };
+    remember(result.token, result.admin, result.keyHex);
+    return { ok: true, admin: result.admin };
   } catch {
-    return { ok: false, error: "Não foi possível validar o código. Tenta de novo." };
+    return { ok: false, error: "Não foi possível guardar a configuração inicial." };
   }
 }
 
-/** Volta a abrir o painel depois de um refresh, dentro do tempo da sessão. */
-export async function restoreAdminSession(): Promise<boolean> {
-  if (sessionToken && notesKeyHex) return true;
+/** Restaura sessão válida após refresh da página. */
+export async function restoreAdminSession(): Promise<AdminSessionUser | null> {
+  if (sessionToken && sessionAdmin) return sessionAdmin;
   let stored: string | null = null;
   try {
     stored = window.sessionStorage.getItem(SESSION_KEY);
   } catch {
-    return false;
+    return null;
   }
-  if (!stored) return false;
+  if (!stored) return null;
   try {
     const result = await adminValidateSession({ data: { token: stored } });
-    if (!result.ok) {
+    if (!result.ok || !result.admin) {
       window.sessionStorage.removeItem(SESSION_KEY);
-      return false;
+      return null;
     }
-    remember(stored, result.keyHex);
-    return true;
+    remember(stored, result.admin, result.keyHex);
+    return result.admin;
   } catch {
-    return false;
+    return null;
   }
 }
 
 export function endAdminSession(): void {
-  challenge = null;
   sessionToken = null;
+  sessionAdmin = null;
   notesKeyHex = null;
   try {
     window.sessionStorage.removeItem(SESSION_KEY);
@@ -101,12 +120,57 @@ export function endAdminSession(): void {
   }
 }
 
-/** Diagnóstico: quais variáveis de administração chegam ao servidor (✓/✗). */
 export async function fetchAdminConfig(): Promise<AdminEnvStatus | null> {
   try {
-    return await adminConfigStatus();
+    return await adminBootstrapStatus();
   } catch {
     return null;
+  }
+}
+
+export async function fetchTeamOperators(): Promise<{
+  ok: boolean;
+  operators?: AdminOperatorView[] | undefined;
+  error?: string | undefined;
+}> {
+  if (!sessionToken) return { ok: false, error: "Sessão expirada." };
+  try {
+    return await adminListOperators({ data: { token: sessionToken } });
+  } catch {
+    return { ok: false, error: "Não foi possível carregar os acessos." };
+  }
+}
+
+export async function saveTeamOperator(operator: {
+  id?: string | undefined;
+  name: string;
+  phone: string;
+  key?: string | undefined;
+  role: AdminRole;
+  active?: boolean | undefined;
+}): Promise<{
+  ok: boolean;
+  operators?: AdminOperatorView[] | undefined;
+  error?: string | undefined;
+}> {
+  if (!sessionToken) return { ok: false, error: "Sessão expirada." };
+  try {
+    return await adminSaveOperator({ data: { token: sessionToken, operator } });
+  } catch {
+    return { ok: false, error: "Não foi possível guardar o acesso." };
+  }
+}
+
+export async function deleteTeamOperator(id: string): Promise<{
+  ok: boolean;
+  operators?: AdminOperatorView[] | undefined;
+  error?: string | undefined;
+}> {
+  if (!sessionToken) return { ok: false, error: "Sessão expirada." };
+  try {
+    return await adminDeleteOperator({ data: { token: sessionToken, id } });
+  } catch {
+    return { ok: false, error: "Não foi possível remover o acesso." };
   }
 }
 
@@ -141,11 +205,6 @@ async function notesKey(): Promise<CryptoKey | null> {
   ]);
 }
 
-/**
- * Cifra o conteúdo de uma nota antes de ir para a base de dados.
- * Sem chave activa (ou sem WebCrypto) devolve o texto tal qual, para nunca
- * perder dados.
- */
 export async function encryptSecret(plain: string): Promise<string> {
   if (!plain) return plain;
   const key = await notesKey();
@@ -163,7 +222,6 @@ export async function encryptSecret(plain: string): Promise<string> {
   }
 }
 
-/** Descifra um valor guardado; texto antigo em claro é devolvido intacto. */
 export async function decryptSecret(value: string): Promise<string> {
   if (!value || !value.startsWith(NOTE_PREFIX)) return value;
   const key = await notesKey();

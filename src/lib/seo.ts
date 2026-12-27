@@ -27,12 +27,12 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     question: "Que métodos de pagamento a AlphaGamer aceita?",
     answer:
-      "M-Pesa, e-Mola e transferência bancária, em meticais. O pedido só é dado como pago depois de a equipa confirmar o comprovativo, e as recargas digitais são enviadas directamente para o teu número.",
+      "M-Pesa, e-Mola e mKesh em meticais (MT), processados via Push USSD diretamente para o seu telemóvel. Após a confirmação do PIN, as entregas digitais são processadas entre 5 a 30 minutos.",
   },
   {
-    question: "A AlphaGamer entrega em todas as províncias de Moçambique?",
+    question: "A AlphaGamer atende em todas as províncias de Moçambique?",
     answer:
-      "Sim. Os telemóveis e artigos físicos são entregues em todas as províncias e distritos, com acompanhamento do pedido pelo chat até à entrega.",
+      "Sim. As recargas digitais, gift cards e negociações de contas funcionam em todo o país com suporte em tempo real pelo chat da loja e WhatsApp.",
   },
   {
     question: "Como vendo a minha conta de jogo na AlphaGamer?",

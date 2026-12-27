@@ -1,4 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
+import { ArrowLeft, ExternalLink, ShieldCheck } from "lucide-react";
+import { useState } from "react";
+import { CartDialog, WelcomeHeaderShell } from "@/components/welcome-shell";
+import { useCart } from "@/lib/cart";
 import { SITE_URL } from "@/lib/seo";
 
 export const Route = createFileRoute("/termos")({
@@ -8,7 +12,7 @@ export const Route = createFileRoute("/termos")({
       {
         name: "description",
         content:
-          "Termos de uso da loja AlphaGamer: compras, pagamentos, entregas e responsabilidades.",
+          "Termos de Uso da plataforma AlphaGamer (alphagamer.online): recargas, gift cards, contas de jogos, pagamentos Push USSD e suporte em Moçambique.",
       },
     ],
     links: [{ rel: "canonical", href: `${SITE_URL}/termos` }],
@@ -16,172 +20,221 @@ export const Route = createFileRoute("/termos")({
   component: TermsPage,
 });
 
-const SECTIONS: { id: string; title: string; paragraphs: string[]; items?: string[] }[] = [
+const SECTIONS: {
+  id: string;
+  title: string;
+  paragraphs: string[];
+  items?: string[];
+}[] = [
   {
     id: "aceitacao",
     title: "1. Aceitação dos Termos",
     paragraphs: [
-      "Ao acederes à loja AlphaGamer, criares conta ou realizares uma compra, aceitas estes Termos de Uso na íntegra. Se não concordares com alguma parte, não uses os nossos serviços.",
-      "Estes Termos podem ser actualizados a qualquer momento. A versão vigente é sempre a publicada nesta página, com a data de actualização no final do documento. Continuar a usar a loja depois de uma actualização significa que aceitas a nova versão.",
+      "Ao aceder à plataforma AlphaGamer (https://www.alphagamer.online), iniciar sessão ou efectuar uma compra, concorda com os presentes Termos de Uso e com a nossa Política de Privacidade.",
+      "Caso não concorde com qualquer disposição destes termos, deverá abster-se de utilizar os serviços da plataforma.",
     ],
   },
   {
     id: "servicos",
-    title: "2. Serviços prestados e como funcionam",
+    title: "2. Serviços disponíveis na plataforma",
     paragraphs: [
-      "A AlphaGamer é uma loja online moçambicana que junta num só lugar os produtos e serviços que os gamers compram todos os dias. Eis o que prestamos e como cada serviço funciona na prática:",
+      "A AlphaGamer é uma loja digital moçambicana dedicada a produtos e serviços para jogadores em Moçambique:",
     ],
     items: [
-      "Recargas e gift cards (Free Fire África, Free Fire Brasil, eFootball iOS, PUBG Mobile e Roblox): escolhes a recarga, efectuas o pagamento e o topo é enviado para o número ou conta indicados por ti — normalmente em minutos.",
-      "Contas de jogos (ACC): cada anúncio mostra nível, região, ano de criação, itens e preço. Contas marcadas como negociáveis permitem enviar uma proposta com valor e WhatsApp, com mediação da equipa até comprador e vendedor acordarem; contas marcadas como sem negociação são exclusivamente de compra directa.",
-      "Telemóveis: todos os aparelhos são testados peça a peça antes de sair da loja, fotografados individualmente e entregues em qualquer província ou distrito de Moçambique, com acompanhamento do pedido pelo chat.",
-      'Venda de contas: através do botão "Vender conta" submetes os dados da tua conta; a equipa valida, publica o anúncio e acompanha a venda até ao pagamento.',
-      "Avaliações e curtidas: apenas quem comprou pode avaliar; as curtidas (corações) são públicas e contadas por produto e conta.",
-      "Suporte: chat da loja, WhatsApp e grupo da comunidade, com equipa a responder em português.",
+      "Recargas directas de jogos (Free Fire África, Free Fire Brasil, PUBG Mobile, eFootball, Roblox e títulos suportados): selecciona o pacote, indica o ID ou nome de utilizador do jogador e conclui o pagamento móvel.",
+      "Gift cards e assinaturas de plataformas digitais: códigos digitais enviados após confirmação do pagamento.",
+      "Contas de jogos (ACC) e mediação de negociações: compra directa ou envio de proposta via WhatsApp acompanhada pela equipa AlphaGamer até à transferência segura da conta.",
+      "Programa de Indicações e suporte comunitário: partilha do link de convite no perfil pessoal e assistência através do chat da loja, grupo da comunidade e WhatsApp oficial.",
     ],
   },
   {
     id: "conta",
-    title: "3. Conta e segurança",
+    title: "3. Conta de utilizador e autenticação",
     paragraphs: [
-      "Para criares conta precisas de um email válido e uma password. Ficás responsável por manter a confidencialidade das tuas credenciais e por todas as actividades realizadas na tua conta.",
-      "O registo é confirmado por código enviado por email (OTP). A conta só fica activa depois de confirmares esse código.",
-      "Deves usar um email real e actualizado, pois ele é usado para confirmações, recuperação de password e comunicações sobre pedidos. A AlphaGamer nunca te pedirá a tua password ou código OTP por chat, telefone ou WhatsApp.",
+      "Pode criar conta através do Google OAuth («Continuar com o Google») ou através de endereço de e-mail com confirmação por código de uso único (OTP) e número de WhatsApp obrigatório.",
+      "O utilizador é responsável por manter a confidencialidade das suas credenciais e pela exatidão dos dados fornecidos. A AlphaGamer nunca solicita palavras-passe nem códigos de PIN ou OTP por chat, chamada ou WhatsApp.",
     ],
   },
   {
-    id: "pedidos",
-    title: "4. Pedidos, pagamentos e entregas",
+    id: "pagamentos",
+    title: "4. Pagamentos móveis (Push USSD) e entregas",
     paragraphs: [
-      "Os preços são apresentados em meticais (MT) e podem ser alterados sem aviso prévio, excepto para pedidos já confirmados.",
-      "O fluxo de compra é este: seleccionas o produto, envias o teu contacto, efectuas o pagamento por M-Pesa, e-Mola ou transferência bancária e envias o comprovativo. A equipa confirma o recebimento e só então inicia a recarga ou a preparação da entrega — nenhum pedido é dado como pago sem confirmação humana.",
-      "Os pagamentos são sempre feitos para os canais oficiais da AlphaGamer, indicados no checkout. Pagamentos feitos a particulares fora destes canais ficam fora da nossa responsabilidade.",
-      "O prazo de entrega dos produtos digitais é, em regra, imediato ou inferior a 30 minutos; telemóveis seguem o prazo acordado no momento da compra, consoante a província de destino.",
-      "Também podes comprar sem criar conta (checkout de convidado), indicando apenas o número de telefone para contacto e entrega.",
+      "Todos os preços são apresentados em meticais (MZN / MT). O processamento de pagamentos é efectuado através da infraestrutura FirstReach para as carteiras móveis M-Pesa (Vodacom), e-Mola (Movitel) e mKesh (Tmcel).",
+      "Durante o checkout, após indicar o ID ou utilizador do jogo e o número de telemóvel pagador, é enviada uma notificação Push USSD para confirmar a transacção com o seu PIN pessoal no telemóvel.",
+      "Após a confirmação bem-sucedida do pagamento pelo operador móvel, a entrega digital da recarga ou produto é processada normalmente entre 5 a 30 minutos.",
+      "O utilizador é responsável por verificar correctamente o ID de jogador ou utilizador antes de confirmar o pagamento. Entregas creditadas com sucesso no ID indicado pelo comprador não podem ser revertidas.",
     ],
   },
   {
-    id: "cancelamento",
-    title: "5. Cancelamentos, trocas e devoluções",
+    id: "reembolsos",
+    title: "5. Cancelamentos, falhas e reembolsos",
     paragraphs: [
-      "Como os produtos digitais são entregues de forma imediata, a devolução só é aplicável quando existe erro do nosso lado (valor errado, produto errado ou falta de entrega).",
-      "Nesses casos, corrigimos o pedido ou devolvemos o valor pago através do mesmo método de pagamento, no prazo de até 7 dias úteis.",
-      "Telemóveis podem ser trocados em caso de defeito de fabrico, apresentando a embalagem e o comprovativo, dentro de 7 dias após a entrega. Antes da troca, a equipa avalia o aparelho presencialmente ou por vídeo, para agilizar o processo.",
-      "Para iniciar qualquer pedido de troca ou devolução, contacta o suporte pelo chat ou por suporte@alphagamer.co.mz com o número do pedido.",
+      "Transacções Push USSD canceladas pelo utilizador, expiradas ou com saldo insuficiente não são cobradas e encerram automaticamente.",
+      "Caso um pagamento seja debitado com sucesso e ocorra indisponibilidade ou falha técnica do nosso lado na entrega do produto digital, a AlphaGamer garante a correcção da entrega ou o reembolso integral para a carteira móvel de origem no prazo máximo de 7 dias úteis.",
     ],
   },
   {
     id: "venda-contas",
-    title: "6. Venda e negociação de contas",
+    title: "6. Venda e negociação de contas de jogos",
     paragraphs: [
-      "Ao venderes uma conta através da AlphaGamer, declaras que és o legítimo proprietário e que a conta não está sujeita a litígios, burlas ou restrições da plataforma do jogo.",
-      "A equipa faz a avaliação e procura comprador; a comissão de serviço, se aplicável, é acordada antes da negociação. O pagamento só é libertado ao vendedor quando a transferência da conta ao comprador está concluída e confirmada por ambas as partes.",
-      "Nas negociações abertas, o comprador envia proposta pelo site, a equipa contacta as partes pelo WhatsApp e acompanha o acordo. Contas sem negociação são de compra directa e não aceitam propostas.",
-      "É proibido usar a AlphaGamer para lavagem de dinheiro, fraude ou qualquer actividade ilegal, incluindo a venda de contas obtidas de forma ilícita.",
+      "Quem anuncia ou vende uma conta através da AlphaGamer declara ser o seu legítimo titular e garante que a conta não provém de fraude ou restrições da plataforma de origem.",
+      "O valor acordado em negociações mediadas só é libertado ao vendedor depois de confirmada a transferência segura das credenciais para o comprador.",
     ],
   },
   {
     id: "comunidade",
-    title: "7. Comunidade, avaliações e mensagens",
+    title: "7. Conduta na comunidade e avaliações",
     paragraphs: [
-      "O grupo da comunidade e as avaliações são canais públicos da loja. Ao usá-los, comprometes-te a: escrever sem ofensas, discriminação ou spam; publicar apenas avaliações honestas baseadas em compras reais; e respeitar os outros membros.",
-      "A equipa modera os canais: remove conteúdo ofensivo, falso ou publicitário não autorizado, e pode suspender contas que reiteradamente violem estas regras.",
-      "As mensagens e avaliações podem ser usadas para melhorar a loja (estatísticas de produtos e respostas ao suporte), sempre de forma agregada.",
-    ],
-  },
-  {
-    id: "responsabilidade",
-    title: "8. Responsabilidade",
-    paragraphs: [
-      "A AlphaGamer responde pelos defeitos e falhas de entrega dos seus produtos, dentro dos limites da lei moçambicana.",
-      "Não nos responsabilizamos por perdas causadas por informações incorrectas fornecidas pelo cliente (email, número de telefone, identificador de conta ou nickname).",
-      "O uso dos produtos depende das políticas de cada jogo; recomenda-se a leitura das regras de cada plataforma. O acesso a contas de terceiros transferidas entre jogadores deve respeitar os termos de serviço do respectivo jogo.",
+      "É proibido publicar spam, insultos, esquemas enganosos ou publicidade não autorizada no grupo da comunidade ou nas avaliações. A equipa de moderação pode restringir ou remover conteúdos que violem estas regras.",
     ],
   },
   {
     id: "contacto",
-    title: "9. Contacto e lei aplicável",
+    title: "8. Contacto e lei aplicável",
     paragraphs: [
-      "Estes Termos são regidos pela lei moçambicana. Qualquer litígio será resolvido nos tribunais da Comarca de Maputo, sem prejuízo de resolução amigável por via do suporte.",
-      "Dúvidas sobre estes Termos: suporte@alphagamer.co.mz, pelo chat da loja ou por WhatsApp (Seg – Sáb a partir das 8h, com suporte sempre disponível na comunidade).",
+      "Estes Termos regem-se pela legislação da República de Moçambique.",
+      "Suporte e questões legais: suporte@alphagamer.co.mz · WhatsApp: +258 86 678 9512 · https://www.alphagamer.online.",
     ],
   },
 ];
 
 function TermsPage() {
+  const { cart, cartCount, cartTotal, updateCartQty, removeFromCart, clearCart } = useCart();
+  const [cartOpen, setCartOpen] = useState(false);
+
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-10 sm:px-6 sm:py-14">
-      <p className="font-mono text-xs uppercase tracking-widest text-accent">Legal</p>
-      <h1 className="mt-3 font-display text-3xl font-bold sm:text-4xl">Termos de Uso</h1>
-      <p className="mt-4 max-w-[70ch] text-muted-foreground">
-        Estes termos regulam o uso da loja AlphaGamer, incluindo compras, pagamentos, entregas e a
-        venda de contas. Lê com atenção — ao continuares, concordas com o que está escrito aqui.
-      </p>
+    <div
+      style={{ fontFamily: "var(--font-welcome), var(--font-body), sans-serif" }}
+      className="bg-[#F6F7FC] text-slate-900"
+    >
+      <WelcomeHeaderShell activeNav="/" cartCount={cartCount} onOpenCart={() => setCartOpen(true)}>
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/80">
+              Condições de Serviço · alphagamer.online
+            </p>
+            <h1 className="mt-1 text-balance text-[26px] font-bold leading-tight tracking-tight text-white sm:text-3xl">
+              Termos de Uso
+            </h1>
+            <p className="mt-1 text-sm font-medium text-white/85">
+              Regras de utilização, compras, pagamentos móveis Push USSD e entrega de recargas.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to="/privacidade"
+              className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-full border border-white/35 bg-white/15 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/25"
+            >
+              <ShieldCheck size={14} aria-hidden="true" />
+              <span>Política de Privacidade</span>
+            </Link>
+            <Link
+              to="/"
+              className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-full border border-white/35 bg-white/15 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/25"
+            >
+              <ArrowLeft size={14} aria-hidden="true" />
+              <span>Voltar à loja</span>
+            </Link>
+          </div>
+        </div>
+      </WelcomeHeaderShell>
 
-      <div className="mt-5 rounded-xl border border-amber-400/40 bg-amber-400/10 p-4 sm:p-5">
-        <p className="font-mono text-[10px] uppercase tracking-widest text-amber-600">
-          Identidade da plataforma — lê primeiro
-        </p>
-        <p className="mt-1.5 text-sm leading-relaxed text-foreground">
-          A AlphaGamer.online é uma startup moçambicana independente, sediada em Maputo. Não tem
-          qualquer ligação, parceria, afiliação ou associação com a empresa portuguesa Alpha Gamer
-          (alpha-gamer.com): são duas marcas distintas, em países e negócios diferentes — não somos
-          a mesma empresa nem representamos essa marca.
-        </p>
-      </div>
+      <div className="relative z-20 -mt-6 rounded-t-[28px] bg-[#F6F7FC] px-4 pb-14 pt-6 sm:px-6 md:rounded-t-[32px] md:pt-8 lg:px-10 xl:px-12">
+        <div className="mx-auto max-w-4xl space-y-6">
+          <div className="rounded-3xl border border-amber-200 bg-amber-50/90 p-5 sm:p-6">
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-amber-700">
+              Identidade da plataforma
+            </p>
+            <p className="mt-1.5 text-sm leading-relaxed text-slate-700">
+              A <strong>AlphaGamer (alphagamer.online)</strong> é uma startup moçambicana
+              independente, sediada em Maputo. Não possui qualquer ligação, parceria ou afiliação
+              com a empresa portuguesa Alpha Gamer (alpha-gamer.com).
+            </p>
+          </div>
 
-      <nav
-        aria-label="Sumário"
-        className="mt-8 rounded-xl border border-border bg-surface p-4 sm:p-5"
-      >
-        <h2 className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
-          Nesta página
-        </h2>
-        <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-          {SECTIONS.map((section) => (
-            <li key={section.id}>
-              <a
-                href={`#${section.id}`}
-                className="text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {section.title}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
-
-      <div className="mt-10 space-y-10">
-        {SECTIONS.map((section) => (
-          <section key={section.id} id={section.id} className="scroll-mt-24">
-            <h2 className="font-display text-xl font-semibold sm:text-2xl">{section.title}</h2>
-            <div className="mt-3 space-y-3 text-muted-foreground">
-              {section.paragraphs.map((paragraph) => (
-                <p key={paragraph} className="max-w-[75ch]">
-                  {paragraph}
-                </p>
+          <nav
+            aria-label="Sumário dos Termos de Uso"
+            className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6"
+          >
+            <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-400">
+              Índice do documento
+            </h2>
+            <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+              {SECTIONS.map((section) => (
+                <li key={section.id}>
+                  <a
+                    href={`#${section.id}`}
+                    className="font-medium text-slate-600 transition-colors hover:text-[#5A67F5]"
+                  >
+                    {section.title}
+                  </a>
+                </li>
               ))}
-              {section.items && (
-                <ul className="mt-3 space-y-2">
-                  {section.items.map((item) => (
-                    <li key={item} className="flex items-start gap-2.5">
-                      <span
-                        aria-hidden="true"
-                        className="mt-2 size-1.5 shrink-0 rounded-full bg-primary"
-                      />
-                      <span>{item}</span>
-                    </li>
+            </ul>
+          </nav>
+
+          <div className="space-y-5">
+            {SECTIONS.map((section) => (
+              <section
+                key={section.id}
+                id={section.id}
+                className="scroll-mt-24 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-7"
+              >
+                <h2 className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
+                  {section.title}
+                </h2>
+                <div className="mt-3 space-y-3 text-sm leading-relaxed text-slate-600">
+                  {section.paragraphs.map((paragraph) => (
+                    <p key={paragraph}>{paragraph}</p>
                   ))}
-                </ul>
-              )}
+                  {section.items && (
+                    <ul className="mt-3 space-y-2.5">
+                      {section.items.map((item) => (
+                        <li key={item} className="flex items-start gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className="mt-2 size-1.5 shrink-0 rounded-full bg-[#5A67F5]"
+                          />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </section>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-slate-200/80 bg-white p-5 text-xs text-slate-500 sm:px-7">
+            <div>
+              <p className="font-semibold text-slate-800">
+                Última actualização: 27 de Dezembro de 2026
+              </p>
+              <p className="mt-0.5">
+                AlphaGamer · https://www.alphagamer.online · Maputo, Moçambique
+              </p>
             </div>
-          </section>
-        ))}
+            <Link
+              to="/privacidade"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#5A67F5] px-3.5 py-2 font-semibold text-white hover:bg-[#4956E4]"
+            >
+              <span>Ler Política de Privacidade</span>
+              <ExternalLink size={13} aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
       </div>
 
-      <p className="mt-12 border-t border-border pt-6 font-mono text-xs text-muted-foreground">
-        Última actualização: 1 de Outubro de 2026 · AlphaGamer, Moçambique
-      </p>
+      <CartDialog
+        open={cartOpen}
+        onOpenChange={setCartOpen}
+        cart={cart}
+        cartCount={cartCount}
+        cartTotal={cartTotal}
+        onUpdateQty={updateCartQty}
+        onRemove={removeFromCart}
+        onClear={clearCart}
+      />
     </div>
   );
 }
