@@ -471,8 +471,8 @@ export function TeamAccessPanel() {
                 Gerir 3+ acessos
               </p>
               <p className="mx-auto mt-1 max-w-[28ch] text-xs leading-relaxed text-slate-500">
-                Cria ou edita números de telefone e chaves de autenticação. Também podes definir
-                ADMIN_1_PHONE/KEY, ADMIN_2_PHONE/KEY e ADMIN_3_PHONE/KEY na Vercel.
+                Cria ou edita chaves de autenticação da equipa, ou define ADMIN_GENERAL_KEY e
+                ADMIN_VIEWER_KEY na Vercel.
               </p>
             </div>
           )}

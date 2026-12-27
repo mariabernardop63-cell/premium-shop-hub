@@ -50,12 +50,12 @@ export type AdminEnvStatus = {
 
 export const ROLE_LABEL: Record<AdminRole, string> = {
   geral: "Admin Geral",
-  ajustes: "Operador · Ajustes",
+  ajustes: "Admin · Visualização",
 };
 
 export const ROLE_DESCRIPTION: Record<AdminRole, string> = {
   geral: "Controlo total: alterações, equipa, ACC, pagamentos, site e notas.",
-  ajustes: "Apenas ajustes operacionais: estados de pedidos, negociações, suporte e moderação.",
+  ajustes: "Apenas visualização de pedidos, utilizadores, negociações, vendas e mensagens.",
 };
 
 const ADJUSTER_TABS: ReadonlySet<AdminTab> = new Set<AdminTab>([

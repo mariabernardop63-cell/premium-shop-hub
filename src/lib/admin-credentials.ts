@@ -99,14 +99,69 @@ export function verifyScryptKey(rawKey: string, storedHash: string): boolean {
   }
 }
 
+const DEFAULT_GENERAL_ACCESS_KEY = "123123";
+const DEFAULT_VIEWER_ACCESS_KEY = "IPQ123THIAGO";
+
+export function hasConfiguredEnvAdminKeys(): boolean {
+  if (env("ADMIN_GENERAL_KEY") || env("ADMIN_VIEWER_KEY") || env("ADMIN_PASSWORD")) {
+    return true;
+  }
+  if (parseAdminUsersEnv(env("ADMIN_USERS")).length > 0) {
+    return true;
+  }
+  for (let slot = 1; slot <= MAX_ENV_SLOTS; slot += 1) {
+    if (env(`ADMIN_${slot}_KEY`)) return true;
+  }
+  return false;
+}
+
 export function loadEnvAdmins(): EnvAdminRecord[] {
   const list: EnvAdminRecord[] = [];
-  const seenPhones = new Set<string>();
+  const seenKeys = new Set<string>();
+
+  const pushUnique = (entry: EnvAdminRecord) => {
+    if (!entry.key || seenKeys.has(entry.key)) return;
+    seenKeys.add(entry.key);
+    list.push(entry);
+  };
+
+  const generalKey = env("ADMIN_GENERAL_KEY");
+  if (generalKey) {
+    pushUnique({
+      id: "env-general",
+      name: env("ADMIN_GENERAL_NAME") || "Admin Geral",
+      phone: normalizeAdminPhone(env("ADMIN_GENERAL_PHONE")),
+      key: generalKey,
+      role: "geral",
+    });
+  }
+
+  const viewerKey = env("ADMIN_VIEWER_KEY");
+  if (viewerKey) {
+    pushUnique({
+      id: "env-viewer",
+      name: env("ADMIN_VIEWER_NAME") || "Admin Normal",
+      phone: normalizeAdminPhone(env("ADMIN_VIEWER_PHONE")),
+      key: viewerKey,
+      role: "ajustes",
+    });
+  }
+
+  const legacyPassword = env("ADMIN_PASSWORD");
+  if (legacyPassword) {
+    pushUnique({
+      id: "env-password",
+      name: "Admin Geral",
+      phone: "",
+      key: legacyPassword,
+      role: "geral",
+    });
+  }
 
   for (let slot = 1; slot <= MAX_ENV_SLOTS; slot += 1) {
     const phone = normalizeAdminPhone(env(`ADMIN_${slot}_PHONE`));
     const key = env(`ADMIN_${slot}_KEY`);
-    if (phone.length < 8 || key.length < 4) continue;
+    if (key.length < 4) continue;
     const rawRole = env(`ADMIN_${slot}_ROLE`).toLowerCase();
     const role: AdminRole =
       rawRole === "geral"
@@ -116,10 +171,8 @@ export function loadEnvAdmins(): EnvAdminRecord[] {
           : slot === 1
             ? "geral"
             : "ajustes";
-    const name =
-      env(`ADMIN_${slot}_NAME`) || (role === "geral" ? "Admin Geral" : `Operador ${slot - 1}`);
-    seenPhones.add(phone);
-    list.push({
+    const name = env(`ADMIN_${slot}_NAME`) || (role === "geral" ? "Admin Geral" : `Admin ${slot}`);
+    pushUnique({
       id: `env-${slot}`,
       name,
       phone,
@@ -130,9 +183,7 @@ export function loadEnvAdmins(): EnvAdminRecord[] {
   }
 
   for (const item of parseAdminUsersEnv(env("ADMIN_USERS"))) {
-    if (seenPhones.has(item.phone)) continue;
-    seenPhones.add(item.phone);
-    list.push(item);
+    pushUnique(item);
   }
 
   return list;
@@ -216,9 +267,9 @@ export async function getAdminBootstrapStatus(): Promise<AdminEnvStatus> {
     envAdminsCount: envAdmins.length,
     storeAdminsCount: stored.length,
     totalAdminsCount,
-    needsBootstrap: totalAdminsCount === 0,
-    hasSlot1: totalAdminsCount >= 1,
-    hasSlot2: totalAdminsCount >= 2,
+    needsBootstrap: false,
+    hasSlot1: totalAdminsCount >= 1 || !hasConfiguredEnvAdminKeys(),
+    hasSlot2: totalAdminsCount >= 2 || !hasConfiguredEnvAdminKeys(),
     hasSlot3: totalAdminsCount >= 3,
   };
 }
@@ -232,20 +283,17 @@ export type MatchedAdmin = {
   source: "env" | "store";
 };
 
-export async function authenticateAdminPair(
-  rawPhone: string,
-  rawKey: string,
-): Promise<MatchedAdmin | null> {
-  const phone = normalizeAdminPhone(rawPhone);
+export async function authenticateAdminKey(rawKey: string): Promise<MatchedAdmin | null> {
   const key = rawKey.trim();
-  if (phone.length < 8 || key.length < 4) return null;
+  if (!key) return null;
 
+  const envConfigured = hasConfiguredEnvAdminKeys();
   const envAdmins = loadEnvAdmins();
   const stored = (await readStoredOperators()).filter((op) => op.active);
 
-  // Avalia primeiro os acessos em variáveis de ambiente
+  // 1. Credenciais configuradas em variáveis de ambiente (Vercel / servidor)
   for (const record of envAdmins) {
-    if (safeEqualStrings(phone, record.phone) && safeEqualStrings(key, record.key)) {
+    if (safeEqualStrings(key, record.key)) {
       return {
         id: record.id,
         name: record.name,
@@ -257,7 +305,75 @@ export async function authenticateAdminPair(
     }
   }
 
-  // Avalia os operadores guardados no cofre privado
+  // 2. Utilizadores guardados no cofre privado do servidor
+  for (const record of stored) {
+    if (verifyScryptKey(key, record.keyHash)) {
+      return {
+        id: record.id,
+        name: record.name,
+        phone: record.phone,
+        phoneMasked: maskAdminPhone(record.phone),
+        role: record.role,
+        source: "store",
+      };
+    }
+  }
+
+  // 3. Chaves temporárias no código: válidas apenas enquanto nenhuma env admin estiver configurada
+  if (!envConfigured) {
+    if (safeEqualStrings(key, DEFAULT_GENERAL_ACCESS_KEY)) {
+      return {
+        id: "default-geral",
+        name: "Admin Geral",
+        phone: "",
+        phoneMasked: "—",
+        role: "geral",
+        source: "env",
+      };
+    }
+    if (safeEqualStrings(key, DEFAULT_VIEWER_ACCESS_KEY)) {
+      return {
+        id: "default-viewer",
+        name: "Admin Normal",
+        phone: "",
+        phoneMasked: "—",
+        role: "ajustes",
+        source: "env",
+      };
+    }
+  }
+
+  return null;
+}
+
+export async function authenticateAdminPair(
+  rawPhone: string,
+  rawKey: string,
+): Promise<MatchedAdmin | null> {
+  const phone = normalizeAdminPhone(rawPhone);
+  const key = rawKey.trim();
+  if (!key) return null;
+  if (!phone) return authenticateAdminKey(key);
+
+  const envAdmins = loadEnvAdmins();
+  const stored = (await readStoredOperators()).filter((op) => op.active);
+
+  for (const record of envAdmins) {
+    if (
+      (!record.phone || safeEqualStrings(phone, record.phone)) &&
+      safeEqualStrings(key, record.key)
+    ) {
+      return {
+        id: record.id,
+        name: record.name,
+        phone: record.phone,
+        phoneMasked: maskAdminPhone(record.phone),
+        role: record.role,
+        source: "env",
+      };
+    }
+  }
+
   for (const record of stored) {
     if (safeEqualStrings(phone, record.phone) && verifyScryptKey(key, record.keyHash)) {
       return {
@@ -459,6 +575,7 @@ export async function removeStoredOperator(
 export function notesKeyHex(): string {
   const seed =
     env("ADMIN_NOTES_KEY") ||
+    env("ADMIN_GENERAL_KEY") ||
     env("ADMIN_1_KEY") ||
     env("ADMIN_PASSWORD") ||
     env("SUPABASE_SECRET_KEY") ||

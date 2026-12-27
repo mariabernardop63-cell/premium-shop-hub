@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { scryptHashKey, verifyScryptKey } from "./admin-credentials";
+import { authenticateAdminKey, scryptHashKey, verifyScryptKey } from "./admin-credentials";
 import {
   canRoleAccessTab,
   canRoleAlterContent,
@@ -77,4 +77,53 @@ test("scryptHashKey and verifyScryptKey verify matching keys and reject wrong on
   assert.equal(hash.startsWith("s1:"), true);
   assert.equal(verifyScryptKey("chave-secreta-2026", hash), true);
   assert.equal(verifyScryptKey("chave-errada", hash), false);
+});
+
+test("single-key auth accepts default keys before envs exist and disables them once any env key is set", async () => {
+  const envKeys = [
+    "ADMIN_GENERAL_KEY",
+    "ADMIN_VIEWER_KEY",
+    "ADMIN_PASSWORD",
+    "ADMIN_USERS",
+    "ADMIN_1_KEY",
+    "ADMIN_2_KEY",
+    "ADMIN_3_KEY",
+  ];
+  const prev = new Map<string, string | undefined>();
+  for (const name of envKeys) {
+    prev.set(name, process.env[name]);
+    delete process.env[name];
+  }
+
+  try {
+    const defaultGeneral = await authenticateAdminKey("123123");
+    assert.ok(defaultGeneral);
+    assert.equal(defaultGeneral.role, "geral");
+
+    const defaultViewer = await authenticateAdminKey("IPQ123THIAGO");
+    assert.ok(defaultViewer);
+    assert.equal(defaultViewer.role, "ajustes");
+
+    assert.equal(await authenticateAdminKey("errada"), null);
+
+    // Configurar qualquer env na Vercel desactiva de imediato as chaves no código
+    process.env.ADMIN_GENERAL_KEY = "prod-geral-secret";
+    process.env.ADMIN_VIEWER_KEY = "prod-viewer-secret";
+
+    assert.equal(await authenticateAdminKey("123123"), null);
+    assert.equal(await authenticateAdminKey("IPQ123THIAGO"), null);
+
+    const envGeneral = await authenticateAdminKey("prod-geral-secret");
+    assert.ok(envGeneral);
+    assert.equal(envGeneral.role, "geral");
+
+    const envViewer = await authenticateAdminKey("prod-viewer-secret");
+    assert.ok(envViewer);
+    assert.equal(envViewer.role, "ajustes");
+  } finally {
+    for (const [name, value] of prev.entries()) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
 });

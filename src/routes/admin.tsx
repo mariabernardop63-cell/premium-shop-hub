@@ -22,7 +22,6 @@ import {
   MessageSquare,
   Package,
   Pencil,
-  Phone,
   Plus,
   RefreshCw,
   Search,
@@ -35,7 +34,6 @@ import {
   Trash2,
   TrendingUp,
   Upload,
-  User,
   UserCheck,
   Users,
   Wallet,
@@ -88,18 +86,15 @@ import {
 } from "@/lib/chat";
 import {
   authenticateAdmin,
-  claimInitialAdmin,
   decryptSecret,
   endAdminSession,
   encryptSecret,
-  fetchAdminConfig,
   isEncryptedValue,
   restoreAdminSession,
 } from "@/lib/admin-auth";
 import {
   canRoleAccessTab,
   canRoleAlterContent,
-  formatAdminPhoneInput,
   ROLE_LABEL,
   type AdminSessionUser,
   type AdminTab,
@@ -149,6 +144,7 @@ type AdminData = {
   accounts: AccountRow[] | null;
   sessions: SupportSessionRow[] | null;
   loading: boolean;
+  canAlter: boolean;
   missing: string[];
   refresh: () => void;
 };
@@ -367,26 +363,11 @@ function AdminPage() {
 }
 
 function AdminGate({ onUnlock }: { onUnlock: (admin: AdminSessionUser) => void }) {
-  const [phone, setPhone] = useState("");
   const [authKey, setAuthKey] = useState("");
-  const [setupName, setSetupName] = useState("Admin Geral");
   const [showKey, setShowKey] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [shake, setShake] = useState(0);
-  const [config, setConfig] = useState<Awaited<ReturnType<typeof fetchAdminConfig>>>(null);
-
-  useEffect(() => {
-    let alive = true;
-    void fetchAdminConfig().then((value) => {
-      if (alive) setConfig(value);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const isBootstrap = config?.needsBootstrap === true;
 
   const fail = (message: string) => {
     setError(message);
@@ -398,28 +379,16 @@ function AdminGate({ onUnlock }: { onUnlock: (admin: AdminSessionUser) => void }
     if (busy) return;
     setError("");
 
-    const cleanPhone = phone.replace(/\D/g, "");
-    if (cleanPhone.length < 8) {
-      fail("Introduz um número de telefone válido (ex.: 84 123 4567).");
-      return;
-    }
-    if (authKey.trim().length < (isBootstrap ? 6 : 4)) {
-      fail(
-        isBootstrap
-          ? "A chave de autenticação do Admin Geral deve ter pelo menos 6 caracteres."
-          : "Introduz a tua chave de autenticação.",
-      );
+    if (!authKey.trim()) {
+      fail("Introduz a senha.");
       return;
     }
 
     setBusy(true);
     try {
-      const result = isBootstrap
-        ? await claimInitialAdmin(setupName, cleanPhone, authKey)
-        : await authenticateAdmin(cleanPhone, authKey);
-
+      const result = await authenticateAdmin(authKey);
       if (!result.ok || !result.admin) {
-        fail(result.error ?? "Credenciais incorrectas.");
+        fail(result.error ?? "Senha incorrecta.");
         return;
       }
       onUnlock(result.admin);
@@ -429,103 +398,23 @@ function AdminGate({ onUnlock }: { onUnlock: (admin: AdminSessionUser) => void }
   };
 
   return (
-    <div className="ag-admin-light flex min-h-dvh flex-col justify-between bg-white px-4 py-8 sm:px-6">
-      <div />
-
+    <div className="ag-admin-light grid min-h-dvh place-items-center bg-white px-4 py-8">
       <div
         key={shake}
-        className="mx-auto w-full max-w-[420px]"
+        className="w-full max-w-[360px]"
         style={shake ? { animation: "ag-shake 0.4s ease-in-out" } : undefined}
       >
-        <div className="rounded-2xl border border-slate-200 bg-white p-7 shadow-[0_20px_56px_rgba(15,23,42,0.07)] sm:p-8">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <img src="/alphagamer-logo.png" alt="AlphaGamer" className="size-9 object-contain" />
-              <div className="leading-none">
-                <span className="block font-display text-base font-bold uppercase tracking-tight text-slate-900">
-                  Alpha<span className="text-primary">Gamer</span>
-                </span>
-                <span className="mt-0.5 block text-[11px] font-medium text-slate-500">
-                  Consola Administrativa
-                </span>
-              </div>
-            </div>
-            <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700">
-              <ShieldCheck size={13} className="text-primary" aria-hidden="true" />2 Chaves
-            </span>
-          </div>
-
-          <div className="mt-6 border-t border-slate-100 pt-6">
-            <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
-              {isBootstrap ? "Configurar Admin Geral" : "Acesso reservado"}
-            </h1>
-            <p className="mt-1.5 text-sm leading-relaxed text-slate-500">
-              {isBootstrap
-                ? "Define o primeiro acesso (#1 Admin Geral) com telefone e chave de autenticação. Depois poderás adicionar outros operadores."
-                : "Valida a tua identidade com o número de telefone e a tua chave de autenticação."}
-            </p>
-          </div>
-
-          <form onSubmit={submit} noValidate className="mt-6 space-y-4">
-            {isBootstrap && (
-              <div>
-                <label
-                  htmlFor="admin-setup-name"
-                  className="mb-1.5 block text-xs font-semibold text-slate-700"
-                >
-                  Nome do administrador
-                </label>
-                <div className="relative">
-                  <User
-                    size={16}
-                    className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="admin-setup-name"
-                    type="text"
-                    value={setupName}
-                    onChange={(event) => setSetupName(event.target.value)}
-                    placeholder="Admin Geral"
-                    className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3.5 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-primary focus:ring-2 focus:ring-primary/15"
-                  />
-                </div>
-              </div>
-            )}
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_16px_48px_rgba(15,23,42,0.06)] sm:p-7">
+          <form onSubmit={submit} noValidate className="space-y-4">
+            <img
+              src="/alphagamer-logo.png"
+              alt="AlphaGamer"
+              className="mx-auto mb-5 size-10 object-contain"
+            />
 
             <div>
-              <label
-                htmlFor="admin-phone"
-                className="mb-1.5 flex items-center justify-between text-xs font-semibold text-slate-700"
-              >
-                <span>Chave 1 · Número de telefone</span>
-                <span className="font-mono text-[10px] font-medium text-slate-400">MZ +258</span>
-              </label>
-              <div className="relative flex items-center">
-                <span className="pointer-events-none absolute left-3.5 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500">
-                  <Phone size={15} className="text-slate-400" aria-hidden="true" />
-                  <span>+258</span>
-                </span>
-                <input
-                  id="admin-phone"
-                  type="tel"
-                  inputMode="numeric"
-                  autoComplete="tel-national"
-                  autoFocus
-                  value={formatAdminPhoneInput(phone)}
-                  onChange={(event) => setPhone(event.target.value.replace(/\D/g, "").slice(0, 12))}
-                  placeholder="84 123 4567"
-                  className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-[5.15rem] pr-3.5 font-mono text-[15px] font-semibold tracking-wide text-slate-900 outline-none transition-colors placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 focus:border-primary focus:ring-2 focus:ring-primary/15"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="admin-auth-key"
-                className="mb-1.5 block text-xs font-semibold text-slate-700"
-              >
-                Chave 2 · Chave de autenticação
+              <label htmlFor="admin-auth-key" className="sr-only">
+                Senha
               </label>
               <div className="relative">
                 <KeyRound
@@ -538,14 +427,16 @@ function AdminGate({ onUnlock }: { onUnlock: (admin: AdminSessionUser) => void }
                   type={showKey ? "text" : "password"}
                   value={authKey}
                   onChange={(event) => setAuthKey(event.target.value)}
-                  autoComplete={isBootstrap ? "new-password" : "current-password"}
-                  placeholder={isBootstrap ? "Cria uma chave segura (mín. 6)" : "Introduz a chave"}
+                  autoFocus
+                  autoComplete="current-password"
+                  placeholder="Senha"
+                  aria-label="Senha"
                   className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-11 font-mono text-sm text-slate-900 outline-none transition-colors placeholder:font-sans placeholder:text-slate-400 focus:border-primary focus:ring-2 focus:ring-primary/15"
                 />
                 <button
                   type="button"
                   onClick={() => setShowKey((v) => !v)}
-                  aria-label={showKey ? "Ocultar chave" : "Mostrar chave"}
+                  aria-label={showKey ? "Ocultar senha" : "Mostrar senha"}
                   className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-slate-400 transition-colors hover:text-slate-700"
                 >
                   {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -568,36 +459,14 @@ function AdminGate({ onUnlock }: { onUnlock: (admin: AdminSessionUser) => void }
               className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary text-sm font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-95 disabled:opacity-60"
             >
               {busy ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-                  <span>{isBootstrap ? "A guardar acesso…" : "A validar chaves…"}</span>
-                </>
+                <Loader2 size={16} className="animate-spin" aria-hidden="true" />
               ) : (
-                <>
-                  <span>{isBootstrap ? "Guardar Admin Geral e entrar" : "Validar acesso"}</span>
-                  <ChevronRight size={16} aria-hidden="true" />
-                </>
+                <span>Entrar</span>
               )}
             </button>
           </form>
-
-          <div className="mt-6 rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-3">
-            <div className="flex items-start gap-2.5">
-              <Shield size={15} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
-              <p className="text-[11px] leading-relaxed text-slate-600">
-                <strong className="font-semibold text-slate-800">Perfis de acesso:</strong> o{" "}
-                <strong className="font-semibold text-slate-800">Admin Geral</strong> tem controlo
-                total; os <strong className="font-semibold text-slate-800">Operadores</strong>{" "}
-                efectuam apenas ajustes operacionais sem poder de alteração.
-              </p>
-            </div>
-          </div>
         </div>
       </div>
-
-      <p className="mt-6 text-center text-xs text-slate-400">
-        © 2026 AlphaGamer · Acesso restrito por telefone e chave
-      </p>
     </div>
   );
 }
@@ -711,6 +580,7 @@ function AdminApp({ admin, onLock }: { admin: AdminSessionUser; onLock: () => vo
     () => ({
       ...state,
       loading: loading || !catalog.ready,
+      canAlter,
       missing: loading
         ? []
         : [
@@ -754,7 +624,7 @@ function AdminApp({ admin, onLock }: { admin: AdminSessionUser; onLock: () => vo
             canAlter ? "bg-primary/10 text-primary" : "bg-sky-50 text-sky-700",
           )}
         >
-          {canAlter ? "Geral" : "Ajustes"}
+          {canAlter ? "Geral" : "Leitura"}
         </span>
       </div>
 
@@ -812,7 +682,8 @@ function AdminApp({ admin, onLock }: { admin: AdminSessionUser; onLock: () => vo
           <span className="min-w-0 flex-1">
             <span className="block truncate text-xs font-bold text-slate-900">{admin.name}</span>
             <span className="block truncate font-mono text-[10px] text-slate-500">
-              {ROLE_LABEL[admin.role]} · {admin.phoneMasked}
+              {ROLE_LABEL[admin.role]}
+              {admin.phoneMasked && admin.phoneMasked !== "—" ? ` · ${admin.phoneMasked}` : ""}
             </span>
           </span>
         </div>
@@ -895,7 +766,7 @@ function AdminApp({ admin, onLock }: { admin: AdminSessionUser; onLock: () => vo
                 <p className="hidden truncate text-[11px] text-slate-500 md:block">
                   {canAlter
                     ? "Admin Geral · Controlo total sobre operações e definições"
-                    : "Operador · Modo de ajustes operacionais (alterações estruturais bloqueadas)"}
+                    : "Admin · Modo apenas de visualização"}
                 </p>
               </div>
 
@@ -931,9 +802,8 @@ function AdminApp({ admin, onLock }: { admin: AdminSessionUser; onLock: () => vo
               <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-xs text-sky-900">
                 <Shield size={15} className="mt-0.5 shrink-0 text-sky-600" aria-hidden="true" />
                 <p className="leading-relaxed">
-                  Sessão <strong>Operador · Ajustes</strong> ({admin.phoneMasked}). Podes actualizar
-                  estados operacionais e moderar restrições; alterações de catálogo, pagamentos ou
-                  equipa pertencem ao Admin Geral.
+                  Sessão em <strong>modo apenas de visualização</strong>. Podes consultar todos os
+                  registos sem efectuar alterações.
                 </p>
               </div>
             )}
@@ -1622,13 +1492,14 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
 }
 
 function OrderDetail({ order, onClose }: { order: OrderView; onClose: () => void }) {
-  const { refresh } = useAdminData();
+  const { refresh, canAlter } = useAdminData();
   const [status, setStatus] = useState<OrderStatus>(order.status);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const raw = order.raw;
 
   const change = async (next: OrderStatus) => {
+    if (!canAlter) return;
     setStatus(next);
     setBusy(true);
     setError(null);
@@ -1810,7 +1681,7 @@ function OrderDetail({ order, onClose }: { order: OrderView; onClose: () => void
                 <p className="mt-3 text-xs font-medium text-[#0f9d58]">
                   Prémio pago — o ciclo do convidador reinicia.
                 </p>
-              ) : (
+              ) : canAlter ? (
                 <button
                   type="button"
                   onClick={() => void change("pago")}
@@ -1822,47 +1693,49 @@ function OrderDetail({ order, onClose }: { order: OrderView; onClose: () => void
                   )}
                   Marcar como pago
                 </button>
-              )}
+              ) : null}
             </section>
           )}
 
-          <section className="rounded-xl border border-border bg-surface p-4">
-            <h3 className="font-display text-sm font-semibold">Ajustar estado do pedido</h3>
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              A mudança é guardada de imediato na base de dados.
-            </p>
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {(
-                [
-                  "pendente",
-                  "pago",
-                  "enviado",
-                  "concluido",
-                  "verificado",
-                  "recusado",
-                ] as OrderStatus[]
-              ).map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  onClick={() => void change(option)}
-                  disabled={busy}
-                  className={cn(
-                    "inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-xs font-medium transition-colors disabled:opacity-50",
-                    status === option
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "border-border bg-background text-muted-foreground hover:border-primary/50",
-                  )}
-                >
-                  {busy && status === option && (
-                    <Loader2 size={12} className="animate-spin" aria-hidden="true" />
-                  )}
-                  {STATUS_LABEL[option]}
-                </button>
-              ))}
-            </div>
-            {error && <p className="mt-3 text-xs text-destructive">{error}</p>}
-          </section>
+          {canAlter && (
+            <section className="rounded-xl border border-border bg-surface p-4">
+              <h3 className="font-display text-sm font-semibold">Ajustar estado do pedido</h3>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                A mudança é guardada de imediato na base de dados.
+              </p>
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {(
+                  [
+                    "pendente",
+                    "pago",
+                    "enviado",
+                    "concluido",
+                    "verificado",
+                    "recusado",
+                  ] as OrderStatus[]
+                ).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => void change(option)}
+                    disabled={busy}
+                    className={cn(
+                      "inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-md border px-2 py-2 text-xs font-medium transition-colors disabled:opacity-50",
+                      status === option
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border bg-background text-muted-foreground hover:border-primary/50",
+                    )}
+                  >
+                    {busy && status === option && (
+                      <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                    )}
+                    {STATUS_LABEL[option]}
+                  </button>
+                ))}
+              </div>
+              {error && <p className="mt-3 text-xs text-destructive">{error}</p>}
+            </section>
+          )}
         </div>
       </div>
     </div>
@@ -3046,7 +2919,7 @@ function PaymentsPanel() {
 }
 
 function SalesPanel() {
-  const { orders, loading, refresh } = useAdminData();
+  const { orders, loading, refresh, canAlter } = useAdminData();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openNote, setOpenNote] = useState<string | null>(null);
@@ -3057,7 +2930,7 @@ function SalesPanel() {
   );
 
   const setStatus = async (id: string, status: OrderStatus) => {
-    if (busyId) return;
+    if (!canAlter || busyId) return;
     setBusyId(id + status);
     setError(null);
     const result = await updateOrder(id, { status });
@@ -3180,50 +3053,56 @@ function SalesPanel() {
                   </div>
                 )}
 
-                <div className="flex flex-wrap gap-2 border-t border-border bg-background/60 px-4 py-2.5">
-                  <button
-                    type="button"
-                    onClick={() => void setStatus(order.id, "verificado")}
-                    disabled={busy}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-50",
-                      order.status === "verificado"
-                        ? "border-sky-500/50 bg-sky-500/10 text-sky-600"
-                        : "border-border hover:border-primary/50",
-                    )}
-                  >
-                    {busyId === id + "verificado" && <Loader2 size={12} className="animate-spin" />}
-                    Verificado
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void setStatus(order.id, "concluido")}
-                    disabled={busy}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-50",
-                      order.status === "concluido"
-                        ? "border-[#0f9d58]/50 bg-[#0f9d58]/10 text-[#0f9d58]"
-                        : "border-border hover:border-primary/50",
-                    )}
-                  >
-                    {busyId === id + "concluido" && <Loader2 size={12} className="animate-spin" />}
-                    Conta vendida
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void setStatus(order.id, "recusado")}
-                    disabled={busy}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-50",
-                      order.status === "recusado"
-                        ? "border-destructive/50 bg-destructive/10 text-destructive"
-                        : "border-border text-muted-foreground hover:border-destructive/50 hover:text-destructive",
-                    )}
-                  >
-                    {busyId === id + "recusado" && <Loader2 size={12} className="animate-spin" />}
-                    Recusar
-                  </button>
-                </div>
+                {canAlter && (
+                  <div className="flex flex-wrap gap-2 border-t border-border bg-background/60 px-4 py-2.5">
+                    <button
+                      type="button"
+                      onClick={() => void setStatus(order.id, "verificado")}
+                      disabled={busy}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-50",
+                        order.status === "verificado"
+                          ? "border-sky-500/50 bg-sky-500/10 text-sky-600"
+                          : "border-border hover:border-primary/50",
+                      )}
+                    >
+                      {busyId === id + "verificado" && (
+                        <Loader2 size={12} className="animate-spin" />
+                      )}
+                      Verificado
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void setStatus(order.id, "concluido")}
+                      disabled={busy}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-50",
+                        order.status === "concluido"
+                          ? "border-[#0f9d58]/50 bg-[#0f9d58]/10 text-[#0f9d58]"
+                          : "border-border hover:border-primary/50",
+                      )}
+                    >
+                      {busyId === id + "concluido" && (
+                        <Loader2 size={12} className="animate-spin" />
+                      )}
+                      Conta vendida
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void setStatus(order.id, "recusado")}
+                      disabled={busy}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-50",
+                        order.status === "recusado"
+                          ? "border-destructive/50 bg-destructive/10 text-destructive"
+                          : "border-border text-muted-foreground hover:border-destructive/50 hover:text-destructive",
+                      )}
+                    >
+                      {busyId === id + "recusado" && <Loader2 size={12} className="animate-spin" />}
+                      Recusar
+                    </button>
+                  </div>
+                )}
               </li>
             );
           })}
@@ -3234,7 +3113,7 @@ function SalesPanel() {
 }
 
 function MessagesPanel() {
-  const { sessions, profiles, loading, refresh } = useAdminData();
+  const { sessions, profiles, loading, refresh, canAlter } = useAdminData();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<SupportMessageRow[] | null>(null);
   const [draft, setDraft] = useState("");
@@ -3277,7 +3156,7 @@ function MessagesPanel() {
 
   const send = async () => {
     const value = draft.trim();
-    if (!value || !selectedId || busy) return;
+    if (!canAlter || !value || !selectedId || busy) return;
     setBusy(true);
     setError(null);
     const result = await sendSupportMessage(selectedId, "admin", value);
@@ -3292,7 +3171,7 @@ function MessagesPanel() {
   };
 
   const toggleAi = async () => {
-    if (!selected) return;
+    if (!canAlter || !selected) return;
     setError(null);
     const result = await setSupportAi(selected.id, !selected.ai_enabled);
     if (!result.ok) setError(result.error ?? "Não foi possível alterar a assistente.");
@@ -3374,19 +3253,25 @@ function MessagesPanel() {
                 {selected.subject} · aberta {relativeTime(selected.created_at)}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => void toggleAi()}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-mono text-[10px] uppercase tracking-wide transition-colors",
-                selected.ai_enabled
-                  ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/20"
-                  : "border-border bg-background text-muted-foreground hover:text-foreground",
-              )}
-              aria-pressed={selected.ai_enabled}
-            >
-              <Bot size={13} /> assistente {selected.ai_enabled ? "ligada" : "desligada"}
-            </button>
+            {canAlter ? (
+              <button
+                type="button"
+                onClick={() => void toggleAi()}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-mono text-[10px] uppercase tracking-wide transition-colors",
+                  selected.ai_enabled
+                    ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/20"
+                    : "border-border bg-background text-muted-foreground hover:text-foreground",
+                )}
+                aria-pressed={selected.ai_enabled}
+              >
+                <Bot size={13} /> assistente {selected.ai_enabled ? "ligada" : "desligada"}
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
+                <Bot size={13} /> assistente {selected.ai_enabled ? "ligada" : "desligada"}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setSelectedId(null)}
@@ -3453,30 +3338,32 @@ function MessagesPanel() {
             {error && <p className="text-center text-xs text-destructive">{error}</p>}
           </div>
 
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void send();
-            }}
-            className="flex shrink-0 items-end gap-2 border-t border-border px-4 py-3"
-          >
-            <input
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder={
-                selected.ai_enabled ? "Responder como suporte de admin…" : "Responder ao cliente…"
-              }
-              aria-label="Mensagem"
-              className="h-10 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
-            />
-            <button
-              type="submit"
-              disabled={!draft.trim() || busy}
-              className="inline-flex h-10 items-center gap-1.5 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-45"
+          {canAlter && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void send();
+              }}
+              className="flex shrink-0 items-end gap-2 border-t border-border px-4 py-3"
             >
-              <Send size={15} /> Enviar
-            </button>
-          </form>
+              <input
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder={
+                  selected.ai_enabled ? "Responder como suporte de admin…" : "Responder ao cliente…"
+                }
+                aria-label="Mensagem"
+                className="h-10 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
+              />
+              <button
+                type="submit"
+                disabled={!draft.trim() || busy}
+                className="inline-flex h-10 items-center gap-1.5 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-45"
+              >
+                <Send size={15} /> Enviar
+              </button>
+            </form>
+          )}
         </>
       )}
     </section>
@@ -3499,16 +3386,18 @@ function MessagesPanel() {
             className="h-10 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/25"
           />
         </div>
-        <button
-          type="button"
-          onClick={() => setPicking((value) => !value)}
-          className="inline-flex h-10 items-center gap-1.5 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
-        >
-          <Plus size={16} /> Nova conversa
-        </button>
+        {canAlter && (
+          <button
+            type="button"
+            onClick={() => setPicking((value) => !value)}
+            className="inline-flex h-10 items-center gap-1.5 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+          >
+            <Plus size={16} /> Nova conversa
+          </button>
+        )}
       </div>
 
-      {picking && (
+      {canAlter && picking && (
         <div className="rounded-xl border border-border bg-surface p-4">
           <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
             Enviar mensagem a um utilizador
@@ -3787,7 +3676,7 @@ const openWhatsApp = (message: string) =>
   );
 
 function NegotiationsPanel() {
-  const { negotiations, loading, refresh } = useAdminData();
+  const { negotiations, loading, refresh, canAlter } = useAdminData();
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -3802,6 +3691,7 @@ function NegotiationsPanel() {
   };
 
   const toggle = async (row: NegotiationRow) => {
+    if (!canAlter) return;
     setBusyId(row.id);
     await updateNegotiation(row.id, row.status === "tratado" ? "novo" : "tratado");
     setBusyId(null);
@@ -3901,21 +3791,23 @@ function NegotiationsPanel() {
               >
                 <WhatsAppIcon size={12} /> Abrir WhatsApp
               </a>
-              <button
-                type="button"
-                onClick={() => void toggle(row)}
-                disabled={busyId === row.id}
-                title={treated ? "Marcar como novo" : "Marcar como tratado"}
-                className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/60 disabled:opacity-60"
-              >
-                {busyId === row.id ? (
-                  <Loader2 size={12} className="animate-spin" />
-                ) : treated ? (
-                  "Reabrir"
-                ) : (
-                  "Marcar tratado"
-                )}
-              </button>
+              {canAlter && (
+                <button
+                  type="button"
+                  onClick={() => void toggle(row)}
+                  disabled={busyId === row.id}
+                  title={treated ? "Marcar como novo" : "Marcar como tratado"}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/60 disabled:opacity-60"
+                >
+                  {busyId === row.id ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : treated ? (
+                    "Reabrir"
+                  ) : (
+                    "Marcar tratado"
+                  )}
+                </button>
+              )}
             </div>
           </article>
         );

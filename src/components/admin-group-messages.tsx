@@ -79,7 +79,7 @@ export function GroupModerationPanel({ canAlter = true }: { canAlter?: boolean }
           <p className="mt-1 text-xs leading-relaxed text-slate-500">
             {canAlter
               ? "Edita, elimina ou restringe qualquer mensagem do grupo. Mensagens restringidas mostram o aviso oficial da equipa com ligação aos Termos de Uso."
-              : "Perfil de ajustes: podes restringir ou permitir mensagens do grupo. Editar texto ou eliminar mensagens está reservado ao Admin Geral."}
+              : "Modo apenas de visualização das mensagens do grupo."}
           </p>
           {(error || feedback) && (
             <p
@@ -212,28 +212,34 @@ export function GroupModerationPanel({ canAlter = true }: { canAlter?: boolean }
                             Editar
                           </button>
                         )}
-                        <button
-                          type="button"
-                          aria-label={
-                            message.restricted ? "Remover restrição" : "Restringir mensagem"
-                          }
-                          disabled={busy}
-                          onClick={() =>
-                            void run(
-                              () => setChatMessageRestricted(message.id, !message.restricted),
-                              message.restricted
-                                ? "Restrição removida."
-                                : "Mensagem restringida no grupo.",
-                            )
-                          }
-                          className={cn(
-                            actionClass,
-                            !message.restricted && "hover:border-rose-200 hover:text-rose-600",
-                          )}
-                        >
-                          {message.restricted ? <ShieldOff size={13} /> : <ShieldCheck size={13} />}
-                          {message.restricted ? "Permitir" : "Restringir"}
-                        </button>
+                        {canAlter && (
+                          <button
+                            type="button"
+                            aria-label={
+                              message.restricted ? "Remover restrição" : "Restringir mensagem"
+                            }
+                            disabled={busy}
+                            onClick={() =>
+                              void run(
+                                () => setChatMessageRestricted(message.id, !message.restricted),
+                                message.restricted
+                                  ? "Restrição removida."
+                                  : "Mensagem restringida no grupo.",
+                              )
+                            }
+                            className={cn(
+                              actionClass,
+                              !message.restricted && "hover:border-rose-200 hover:text-rose-600",
+                            )}
+                          >
+                            {message.restricted ? (
+                              <ShieldOff size={13} />
+                            ) : (
+                              <ShieldCheck size={13} />
+                            )}
+                            {message.restricted ? "Permitir" : "Restringir"}
+                          </button>
+                        )}
                         {canAlter &&
                           (confirming ? (
                             <button
@@ -284,11 +290,12 @@ export function GroupModerationPanel({ canAlter = true }: { canAlter?: boolean }
         )}
       </div>
 
-      <p className="text-[11px] text-slate-500">
-        {canAlter
-          ? "Nota: restringir substitui o conteúdo no grupo pelo aviso oficial sem apagar o registo histórico."
-          : "Nota: restringir substitui a mensagem no grupo pelo aviso da equipa sem alterar nem apagar o registo."}
-      </p>
+      {canAlter && (
+        <p className="text-[11px] text-slate-500">
+          Nota: restringir substitui o conteúdo no grupo pelo aviso oficial sem apagar o registo
+          histórico.
+        </p>
+      )}
     </div>
   );
 }

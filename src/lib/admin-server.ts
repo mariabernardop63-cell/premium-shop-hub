@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { createServerFn } from "@tanstack/react-start";
 import {
-  authenticateAdminPair,
+  authenticateAdminKey,
   claimFirstGeneralAdmin,
   getAdminBootstrapStatus,
   listAllAdminOperators,
@@ -54,7 +54,11 @@ const env = (name: string): string => {
 };
 
 const signingSecret = (): string =>
-  env("SESSION_SECRET") || env("ADMIN_1_KEY") || env("SUPABASE_SECRET_KEY") || runtimeSessionSecret;
+  env("SESSION_SECRET") ||
+  env("ADMIN_GENERAL_KEY") ||
+  env("ADMIN_1_KEY") ||
+  env("SUPABASE_SECRET_KEY") ||
+  runtimeSessionSecret;
 
 const signPayload = (encodedPayload: string): string =>
   crypto
@@ -103,7 +107,7 @@ const registerFailure = (): SessionResult => {
     failedAttempts = 0;
     return { ok: false, error: "Demasiadas tentativas. Aguarda 60 segundos." };
   }
-  return { ok: false, error: "Número de telefone ou chave de autenticação incorrectos." };
+  return { ok: false, error: "Senha incorrecta." };
 };
 
 /** Estado de configuração e contagem de chaves/acessos (apenas booleanos/contagens). */
@@ -142,20 +146,19 @@ export const adminClaimFirstAdmin = createServerFn({ method: "POST" })
     }
   });
 
-/** Autenticação em duas chaves: número de telefone + chave de autenticação. */
+/** Autenticação por senha única verificada no servidor. */
 export const adminAuthenticate = createServerFn({ method: "POST" })
   .validator((input: { phone?: string; code?: string }) => input)
   .handler(async ({ data }): Promise<SessionResult> => {
     try {
       if (lockRemaining() > 0) return lockedError();
 
-      const phone = (data?.phone ?? "").trim();
       const code = (data?.code ?? "").trim();
-      if (!phone || !code) {
-        return { ok: false, error: "Introduz o número de telefone e a chave de autenticação." };
+      if (!code) {
+        return { ok: false, error: "Introduz a senha." };
       }
 
-      const matched = await authenticateAdminPair(phone, code);
+      const matched = await authenticateAdminKey(code);
       if (!matched) {
         return registerFailure();
       }

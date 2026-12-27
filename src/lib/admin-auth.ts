@@ -1,7 +1,6 @@
 import {
   adminAuthenticate,
   adminBootstrapStatus,
-  adminClaimFirstAdmin,
   adminDeleteOperator,
   adminListOperators,
   adminSaveOperator,
@@ -51,38 +50,20 @@ export function getAdminRole(): AdminRole {
   return sessionAdmin?.role ?? "ajustes";
 }
 
-/** Autentica com as 2 chaves: número de telefone e código/chave de autenticação. */
-export async function authenticateAdmin(phone: string, code: string): Promise<GateResult> {
-  if (!phone.trim() || !code.trim()) {
-    return { ok: false, error: "Introduz o número de telefone e a chave de autenticação." };
+/** Autentica no servidor com a senha de acesso do painel. */
+export async function authenticateAdmin(code: string): Promise<GateResult> {
+  if (!code.trim()) {
+    return { ok: false, error: "Introduz a senha." };
   }
   try {
-    const result = await adminAuthenticate({ data: { phone, code } });
+    const result = await adminAuthenticate({ data: { code } });
     if (!result.ok || !result.token || !result.admin) {
-      return { ok: false, error: result.error ?? "Credenciais incorrectas." };
+      return { ok: false, error: result.error ?? "Senha incorrecta." };
     }
     remember(result.token, result.admin, result.keyHex);
     return { ok: true, admin: result.admin };
   } catch {
     return { ok: false, error: "Não foi possível validar o acesso agora. Tenta de novo." };
-  }
-}
-
-/** Configuração inicial do primeiro Admin Geral quando ainda não existem chaves no servidor. */
-export async function claimInitialAdmin(
-  name: string,
-  phone: string,
-  code: string,
-): Promise<GateResult> {
-  try {
-    const result = await adminClaimFirstAdmin({ data: { name, phone, code } });
-    if (!result.ok || !result.token || !result.admin) {
-      return { ok: false, error: result.error ?? "Não foi possível guardar o Admin Geral." };
-    }
-    remember(result.token, result.admin, result.keyHex);
-    return { ok: true, admin: result.admin };
-  } catch {
-    return { ok: false, error: "Não foi possível guardar a configuração inicial." };
   }
 }
 
